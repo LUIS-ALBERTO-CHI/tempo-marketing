@@ -18,7 +18,17 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { TEAM, balance, clock, duration, minutes, overdraft, type Entry } from '../lib/team';
+import {
+  TEAM,
+  balance,
+  clock,
+  duration,
+  minutes,
+  overdraft,
+  type Change,
+  type Entry,
+  type EntryInput,
+} from '../lib/team';
 
 type Draft = Omit<Entry, 'id' | 'day'> & { id?: number; day?: string; remove?: boolean };
 type Field = 'person' | 'day' | 'activity';
@@ -30,13 +40,43 @@ const TAB_ICONS = [LayoutDashboard, ClipboardList, Hourglass, Users];
 const TITLES = ['Horas extra', 'Registros', 'Horas usadas', 'Equipo de Marketing'];
 /** Índice de la pestaña «Horas usadas». */
 const USED = 2;
+/** Índice de la pestaña «Equipo»: muestra el historial completo, sin filtrar por mes. */
+const TEAM_TAB = 3;
+const LOADING = 'Cargando…';
 const OFFLINE = 'No se pudo conectar con la base de datos.';
+const ACTIONS = { create: 'Creó', update: 'Editó', delete: 'Eliminó' };
+/** Clave de localStorage donde se recuerda quién hace los cambios desde este navegador. */
+const AUTHOR_KEY = 'tempo-author';
 
 /** Minutos de las horas extra de la lista, o de las horas usadas si `used` es true. */
 const sum = (list: Entry[], used = false) =>
   list.reduce((total, entry) => total + (entry.used === used ? minutes(entry) : 0), 0);
 const count = (n: number) => n + (n === 1 ? ' registro' : ' registros');
 const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Merida' }).format(new Date());
+/** '2026-12-14' → '14/12/2026' */
+const dmy = (day: string) => day.split('-').reverse().join('/');
+const kind = (used: boolean) => (used ? 'Usadas' : 'Extra');
+/** Un registro en una línea, para el registro de cambios. */
+const describe = (data: EntryInput) =>
+  [
+    TEAM[data.person][0],
+    dmy(data.day),
+    clock(data.start) + ' – ' + clock(data.end),
+    kind(data.used),
+    data.activity,
+  ].join(' · ');
+
+const Skeleton = ({ width }: { width: number }) => <span className="skeleton" style={{ width }} aria-hidden="true" />;
+
+/** Filas de relleno para una tabla mientras cargan los datos; las columnas sin encabezado quedan vacías. */
+const skeletonRows = (headings: string[]) =>
+  Array.from({ length: 4 }, (_, row) => (
+    <tr key={row}>
+      {headings.map((heading, column) => (
+        <td key={column}>{heading && <Skeleton width={column === 3 ? 170 : 78} />}</td>
+      ))}
+    </tr>
+  ));
 
 class ApiError extends Error {}
 
@@ -135,20 +175,26 @@ function TimeField({ label, value, onChange }: { label: string; value: string; o
 export default function Tempo() {
   const [tab, setTab] = useState(0);
   const [entries, setEntries] = useState<Entry[]>([]);
+  const [changes, setChanges] = useState<Change[]>([]);
   const [month, setMonth] = useState('');
   const [person, setPerson] = useState(-1);
+  /** Quién hace los cambios (índice de TEAM), o -1 si aún no lo ha indicado. */
+  const [author, setAuthor] = useState(-1);
   const [form, setForm] = useState<Draft>(EMPTY);
   /** Veces que se ha abierto el formulario; como `key`, reinicia los selectores de hora en cada apertura. */
   const [opened, setOpened] = useState(0);
   const [formError, setFormError] = useState('');
-  const [status, setStatus] = useState('Cargando…');
+  const [status, setStatus] = useState(LOADING);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
+  const loading = status === LOADING;
 
   async function load() {
     try {
-      setEntries(await api<Entry[]>('/api/entries'));
+      const [list, log] = await Promise.all([api<Entry[]>('/api/entries'), api<Change[]>('/api/changes')]);
+      setEntries(list);
+      setChanges(log);
       setStatus('');
     } catch {
       setStatus(OFFLINE);
@@ -157,6 +203,12 @@ export default function Tempo() {
 
   useEffect(() => {
     setMonth(today().slice(0, 7));
+    try {
+      const saved = Number(localStorage.getItem(AUTHOR_KEY) ?? -1);
+      if (TEAM[saved]) setAuthor(saved);
+    } catch {
+      // Sin acceso a localStorage (modo privado estricto): se pedirá el nombre en cada visita.
+    }
     load();
     window.addEventListener('focus', load);
     return () => window.removeEventListener('focus', load);
@@ -169,10 +221,29 @@ export default function Tempo() {
   }
 
   const monthEntries = entries.filter((entry) => entry.day.startsWith(month));
-  const filtered = monthEntries.filter(
+  const filtered = (tab === TEAM_TAB ? entries : monthEntries).filter(
     (entry) => (person < 0 || person === entry.person) && (tab !== USED || entry.used),
   );
   const visible = tab === 0 ? filtered.slice(0, 5) : filtered;
+  const headings = ['Integrante', 'Fecha', 'Horario', 'Actividad', 'Tipo', 'Duración', 'Saldo', ''].filter(
+    (heading) => heading !== 'Saldo' || tab === TEAM_TAB,
+  );
+  const changeHeadings = ['Cuándo', 'Quién', 'Cambio', 'Registro'];
+  const visibleChanges = changes.filter(
+    (change) => person < 0 || change.after?.person === person || change.before?.person === person,
+  );
+
+  // Saldo de cada integrante después de cada registro. La API entrega los registros
+  // del más reciente al más antiguo, así que se recorren al revés para ir en orden cronológico.
+  const balanceAfter = new Map<number, number>();
+  const running: number[] = TEAM.map(() => 0);
+  for (const entry of [...entries].reverse()) {
+    running[entry.person] += (entry.used ? -1 : 1) * minutes(entry);
+    balanceAfter.set(entry.id, running[entry.person]);
+  }
+
+  /** Un valor que depende de los datos: esqueleto mientras cargan y raya si no se pudo conectar. */
+  const pending = (width: number, value: string) => (loading ? <Skeleton width={width} /> : status ? '—' : value);
   const totals = [
     count(filtered.length),
     sum(filtered) && duration(sum(filtered)) + ' extra',
@@ -218,11 +289,18 @@ export default function Tempo() {
         return;
       }
       const { id, remove, ...data } = form;
-      if (remove) await api(`/api/entries/${id}`, 'DELETE');
-      else if (id) await api(`/api/entries/${id}`, 'PUT', data);
-      else await api('/api/entries', 'POST', data);
+      const who = '?author=' + author;
+      if (remove) await api(`/api/entries/${id}${who}`, 'DELETE');
+      else if (id) await api(`/api/entries/${id}${who}`, 'PUT', data);
+      else await api('/api/entries' + who, 'POST', data);
+      try {
+        localStorage.setItem(AUTHOR_KEY, String(author));
+      } catch {
+        // Sin acceso a localStorage: no se recuerda el nombre.
+      }
       setMonth(form.day!.slice(0, 7));
-      setPerson(-1);
+      // Se conserva el filtro si el registro guardado sigue a la vista; si no, se quita para que aparezca.
+      setPerson((current) => (current === form.person ? current : -1));
       await load();
       dialog.current?.close();
       setToast(remove ? 'Registro eliminado' : 'Registro guardado');
@@ -240,7 +318,7 @@ export default function Tempo() {
       ...filtered.map((entry) => [
         TEAM[entry.person][0],
         entry.day,
-        entry.used ? 'Usadas' : 'Extra',
+        kind(entry.used),
         entry.start,
         entry.end,
         duration(minutes(entry)),
@@ -256,7 +334,8 @@ export default function Tempo() {
       .join('\r\n');
     const link = document.createElement('a');
     link.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
-    link.download = (tab === USED ? 'Horas-usadas-' : 'Horas-') + month + '.csv';
+    link.download =
+      tab === TEAM_TAB ? 'Horas-historial.csv' : (tab === USED ? 'Horas-usadas-' : 'Horas-') + month + '.csv';
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
@@ -302,31 +381,33 @@ export default function Tempo() {
         </div>
       </header>
 
-      <main className="wrap">
+      <main className="wrap" aria-busy={loading}>
         <div className="heading">
           <h1>{TITLES[tab]}</h1>
           <div className="actions">
-            <div className="month">
-              <button aria-label="Mes anterior" onClick={() => shiftMonth(-1)}>
-                <ChevronLeft />
-              </button>
-              <label>
-                <CalendarDays />
-                {month && MONTHS[monthNumber - 1] + ' ' + year}
-                <input
-                  aria-label="Seleccionar mes"
-                  type="month"
-                  value={month}
-                  onClick={(event) => event.currentTarget.showPicker?.()}
-                  onChange={(event) => {
-                    if (event.target.value) setMonth(event.target.value);
-                  }}
-                />
-              </label>
-              <button aria-label="Mes siguiente" onClick={() => shiftMonth(1)}>
-                <ChevronRight />
-              </button>
-            </div>
+            {tab !== TEAM_TAB && (
+              <div className="month">
+                <button aria-label="Mes anterior" onClick={() => shiftMonth(-1)}>
+                  <ChevronLeft />
+                </button>
+                <label>
+                  <CalendarDays />
+                  {month && MONTHS[monthNumber - 1] + ' ' + year}
+                  <input
+                    aria-label="Seleccionar mes"
+                    type="month"
+                    value={month}
+                    onClick={(event) => event.currentTarget.showPicker?.()}
+                    onChange={(event) => {
+                      if (event.target.value) setMonth(event.target.value);
+                    }}
+                  />
+                </label>
+                <button aria-label="Mes siguiente" onClick={() => shiftMonth(1)}>
+                  <ChevronRight />
+                </button>
+              </div>
+            )}
             <button className="primary" onClick={() => openForm()}>
               <Plus />
               {tab === USED ? 'Usar horas' : 'Registrar horas'}
@@ -334,9 +415,9 @@ export default function Tempo() {
           </div>
         </div>
 
-        {status && (
+        {status && !loading && (
           <p role="status">
-            {status} {status.startsWith('No') && <button onClick={load}>Reintentar</button>}
+            {status} <button onClick={load}>Reintentar</button>
           </p>
         )}
 
@@ -348,20 +429,20 @@ export default function Tempo() {
                 <Clock3 />
                 Horas extra del equipo
               </b>
-              <strong>{status ? '—' : duration(sum(monthEntries))}</strong>
+              <strong>{pending(230, duration(sum(monthEntries)))}</strong>
               <div className="meta">
                 <Users />
                 {'3 integrantes '}
                 <i /> <ClipboardList />
-                {count(monthEntries.length)}
+                {pending(74, count(monthEntries.length))}
                 <i /> <Hourglass />
-                {duration(sum(monthEntries, true))} usadas
+                {pending(118, duration(sum(monthEntries, true)) + ' usadas')}
               </div>
             </div>
           </section>
         )}
 
-        {(tab === 0 || tab === 3) && (
+        {(tab === 0 || tab === TEAM_TAB) && (
           <div className="cards">
             {TEAM.map(([name, role, initials], index) => {
               const available = balance(entries, index);
@@ -371,7 +452,7 @@ export default function Tempo() {
                   className={'card c' + index}
                   onClick={() => {
                     setPerson(index);
-                    setTab(1);
+                    setTab(TEAM_TAB);
                   }}
                 >
                   <div className="profile">
@@ -382,7 +463,7 @@ export default function Tempo() {
                     </div>
                   </div>
                   <div className="numbers">
-                    <strong className={available < 0 ? 'danger' : ''}>{status ? '—' : duration(available)}</strong>
+                    <strong className={available < 0 ? 'danger' : ''}>{pending(126, duration(available))}</strong>
                     <small>disponibles</small>
                   </div>
                 </button>
@@ -391,84 +472,140 @@ export default function Tempo() {
           </div>
         )}
 
-        {tab !== 3 && (
+        <section className="panel">
+          <div className="tools">
+            <h2>
+              {tab === 0 ? 'Registros recientes' : tab === TEAM_TAB ? 'Historial completo' : 'Historial mensual'}
+            </h2>
+            <div className="actions">
+              <label className="filter">
+                <Users />
+                <select
+                  aria-label="Filtrar por integrante"
+                  value={person}
+                  onChange={(event) => setPerson(+event.target.value)}
+                >
+                  <option value={-1}>Todo el equipo</option>
+                  {TEAM.map(([name], index) => (
+                    <option key={name} value={index}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown />
+              </label>
+              <button className="outline" onClick={exportCsv}>
+                <Download />
+                Exportar CSV
+              </button>
+            </div>
+          </div>
+          <div className="scroll">
+            <table>
+              <thead>
+                <tr>
+                  {headings.map((heading) => (
+                    <th key={heading}>{heading}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {loading && skeletonRows(headings)}
+                {visible.map((entry) => (
+                  <tr key={entry.id}>
+                    <td>{TEAM[entry.person][0]}</td>
+                    <td>{dmy(entry.day)}</td>
+                    <td>
+                      {clock(entry.start)} – {clock(entry.end)}
+                      {entry.end < entry.start ? ' (+1)' : ''}
+                    </td>
+                    <td>{entry.activity}</td>
+                    <td>
+                      <span className={entry.used ? 'tag used' : 'tag'}>{kind(entry.used)}</span>
+                    </td>
+                    <td>
+                      <b>{duration(minutes(entry))}</b>
+                    </td>
+                    {tab === TEAM_TAB && (
+                      <td className={balanceAfter.get(entry.id)! < 0 ? 'danger' : ''}>
+                        {duration(balanceAfter.get(entry.id)!)}
+                      </td>
+                    )}
+                    <td>
+                      <button aria-label="Editar registro" onClick={() => openForm(entry)}>
+                        <Pencil />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {!visible.length && !status && (
+            <div className="empty">
+              <FileClock />
+              <b>
+                {tab === USED
+                  ? 'Sin horas usadas este mes'
+                  : tab === TEAM_TAB
+                    ? 'Sin registros todavía'
+                    : 'Sin registros este mes'}
+              </b>
+              <span>
+                {tab === USED
+                  ? 'Usa “Usar horas” cuando alguien salga temprano o entre tarde.'
+                  : 'Usa “Registrar horas” para agregar el primero.'}
+              </span>
+            </div>
+          )}
+          {filtered.length > 0 && (
+            <footer>
+              {totals}
+              {!tab && filtered.length > 5 && <button onClick={() => setTab(1)}>Ver todos</button>}
+            </footer>
+          )}
+        </section>
+
+        {tab === TEAM_TAB && (
           <section className="panel">
             <div className="tools">
-              <h2>{tab === 0 ? 'Registros recientes' : 'Historial mensual'}</h2>
-              <div className="actions">
-                <label className="filter">
-                  <Users />
-                  <select
-                    aria-label="Filtrar por integrante"
-                    value={person}
-                    onChange={(event) => setPerson(+event.target.value)}
-                  >
-                    <option value={-1}>Todo el equipo</option>
-                    {TEAM.map(([name], index) => (
-                      <option key={name} value={index}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown />
-                </label>
-                <button className="outline" onClick={exportCsv}>
-                  <Download />
-                  Exportar CSV
-                </button>
-              </div>
+              <h2>Cambios recientes</h2>
             </div>
             <div className="scroll">
               <table>
                 <thead>
                   <tr>
-                    {['Integrante', 'Fecha', 'Horario', 'Actividad', 'Tipo', 'Duración', ''].map((heading) => (
+                    {changeHeadings.map((heading) => (
                       <th key={heading}>{heading}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {visible.map((entry) => (
-                    <tr key={entry.id}>
-                      <td>{TEAM[entry.person][0]}</td>
-                      <td>{entry.day.split('-').reverse().join('/')}</td>
+                  {loading && skeletonRows(changeHeadings)}
+                  {visibleChanges.map((change) => (
+                    <tr key={change.id}>
                       <td>
-                        {clock(entry.start)} – {clock(entry.end)}
-                        {entry.end < entry.start ? ' (+1)' : ''}
+                        {dmy(change.at.slice(0, 10))} · {clock(change.at.slice(11))}
                       </td>
-                      <td>{entry.activity}</td>
+                      <td>{TEAM[change.author]?.[0] ?? '—'}</td>
                       <td>
-                        <span className={entry.used ? 'tag used' : 'tag'}>{entry.used ? 'Usadas' : 'Extra'}</span>
+                        <span className={'tag ' + change.action}>{ACTIONS[change.action]}</span>
                       </td>
                       <td>
-                        <b>{duration(minutes(entry))}</b>
-                      </td>
-                      <td>
-                        <button aria-label="Editar registro" onClick={() => openForm(entry)}>
-                          <Pencil />
-                        </button>
+                        {describe(change.after ?? change.before!)}
+                        {change.action === 'update' && change.before && <small>Antes: {describe(change.before)}</small>}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            {!visible.length && !status && (
+            {!visibleChanges.length && !status && (
               <div className="empty">
                 <FileClock />
-                <b>{tab === USED ? 'Sin horas usadas este mes' : 'Sin registros este mes'}</b>
-                <span>
-                  {tab === USED
-                    ? 'Usa “Usar horas” cuando alguien salga temprano o entre tarde.'
-                    : 'Usa “Registrar horas” para agregar el primero.'}
-                </span>
+                <b>Sin cambios registrados</b>
+                <span>Aquí aparece quién crea, edita o elimina cada registro.</span>
               </div>
-            )}
-            {filtered.length > 0 && (
-              <footer>
-                {totals}
-                {!tab && filtered.length > 5 && <button onClick={() => setTab(1)}>Ver todos</button>}
-              </footer>
             )}
           </section>
         )}
@@ -552,6 +689,21 @@ export default function Tempo() {
               </label>
             </>
           )}
+          <label>
+            ¿Quién hace el cambio?
+            <select
+              required
+              value={author < 0 ? '' : author}
+              onChange={(event) => setAuthor(event.target.value ? +event.target.value : -1)}
+            >
+              <option value="">Elige tu nombre</option>
+              {TEAM.map(([name], index) => (
+                <option key={index} value={index}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
           {formError && <span role="alert">{formError}</span>}
           <div className="actions">
             {form.id && !form.remove && (

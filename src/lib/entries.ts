@@ -1,11 +1,20 @@
 import { db } from './db';
-import { TEAM, overdraft, type Entry, type EntryInput } from './team';
+import { TEAM, overdraft, type Change, type Entry, type EntryInput } from './team';
 
 const COLUMNS = `id, person,
   to_char(day, 'YYYY-MM-DD') AS day,
   to_char(start_time, 'HH24:MI') AS "start",
   to_char(end_time, 'HH24:MI') AS "end",
   activity, used`;
+
+/** Los datos de un registro como JSON (un EntryInput), para guardarlos en el registro de cambios. */
+const SNAPSHOT = `jsonb_build_object(
+  'person', person,
+  'day', to_char(day, 'YYYY-MM-DD'),
+  'start', to_char(start_time, 'HH24:MI'),
+  'end', to_char(end_time, 'HH24:MI'),
+  'activity', activity,
+  'used', used)`;
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -41,29 +50,71 @@ export async function listEntries(): Promise<Entry[]> {
   return rows as unknown as Entry[];
 }
 
-export async function createEntry(entry: EntryInput): Promise<Entry> {
+/** Quién hace el cambio: el parámetro `?author=` de la URL, un índice de TEAM. Devuelve null si falta o no es válido. */
+export function parseAuthor(url: URL): number | null {
+  const value = url.searchParams.get('author') ?? '';
+  return /^\d$/.test(value) && +value < TEAM.length ? +value : null;
+}
+
+// Cada escritura guarda el registro y su línea en `changes` en una sola sentencia,
+// para que no pueda quedar un cambio sin anotar (el driver HTTP de Neon no ofrece transacciones interactivas).
+
+export async function createEntry(entry: EntryInput, author: number): Promise<Entry> {
   const query = await db();
   const [row] = await query(
-    `INSERT INTO entries (person, day, start_time, end_time, activity, used)
-     VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${COLUMNS}`,
-    [entry.person, entry.day, entry.start, entry.end, entry.activity, entry.used],
+    `WITH added AS (
+       INSERT INTO entries (person, day, start_time, end_time, activity, used)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *
+     ), logged AS (
+       INSERT INTO changes (entry_id, action, author, after_data)
+       SELECT id, 'create', $7::smallint, ${SNAPSHOT} FROM added
+     )
+     SELECT ${COLUMNS} FROM added`,
+    [entry.person, entry.day, entry.start, entry.end, entry.activity, entry.used, author],
   );
   return row as unknown as Entry;
 }
 
-export async function updateEntry(id: number, entry: EntryInput): Promise<Entry | undefined> {
+/** Si se guarda sin modificar nada, no se anota ningún cambio. */
+export async function updateEntry(id: number, entry: EntryInput, author: number): Promise<Entry | undefined> {
   const query = await db();
   const [row] = await query(
-    `UPDATE entries SET person = $1, day = $2, start_time = $3, end_time = $4, activity = $5, used = $6
-     WHERE id = $7 RETURNING ${COLUMNS}`,
-    [entry.person, entry.day, entry.start, entry.end, entry.activity, entry.used, id],
+    `WITH previous AS (
+       SELECT id, ${SNAPSHOT} AS data FROM entries WHERE id = $7
+     ), updated AS (
+       UPDATE entries SET person = $1, day = $2, start_time = $3, end_time = $4, activity = $5, used = $6
+       WHERE id = $7 RETURNING *
+     ), logged AS (
+       INSERT INTO changes (entry_id, action, author, before_data, after_data)
+       SELECT updated.id, 'update', $8::smallint, previous.data, ${SNAPSHOT}
+       FROM updated JOIN previous ON previous.id = updated.id
+       WHERE previous.data IS DISTINCT FROM ${SNAPSHOT}
+     )
+     SELECT ${COLUMNS} FROM updated`,
+    [entry.person, entry.day, entry.start, entry.end, entry.activity, entry.used, id, author],
   );
   return row as unknown as Entry | undefined;
 }
 
-export async function deleteEntry(id: number): Promise<void> {
+export async function deleteEntry(id: number, author: number): Promise<void> {
   const query = await db();
-  await query('DELETE FROM entries WHERE id = $1', [id]);
+  await query(
+    `WITH removed AS (DELETE FROM entries WHERE id = $1 RETURNING *)
+     INSERT INTO changes (entry_id, action, author, before_data)
+     SELECT id, 'delete', $2::smallint, ${SNAPSHOT} FROM removed`,
+    [id, author],
+  );
+}
+
+/** Los 200 cambios más recientes, del más nuevo al más antiguo. */
+export async function listChanges(): Promise<Change[]> {
+  const query = await db();
+  const rows = await query(
+    `SELECT id, action, author, before_data AS "before", after_data AS "after",
+       to_char(changed_at AT TIME ZONE 'America/Merida', 'YYYY-MM-DD HH24:MI') AS "at"
+     FROM changes ORDER BY id DESC LIMIT 200`,
+  );
+  return rows as unknown as Change[];
 }
 
 export function json(data: unknown, status = 200): Response {
@@ -74,6 +125,7 @@ export function json(data: unknown, status = 200): Response {
 }
 
 export const INVALID = 'Revisa la actividad y las horas de inicio y fin.';
+export const NO_AUTHOR = 'Indica quién hace el cambio.';
 
 /** Convierte un error de la BD en respuesta: 409 si el horario ya existe, 500 en otro caso. */
 export function failure(error: unknown): Response {

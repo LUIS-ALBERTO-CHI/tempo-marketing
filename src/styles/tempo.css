@@ -402,6 +402,37 @@ td:nth-child(4) {
   color: #ac5016
 }
 
+.tag.update {
+  background: #eef0f6;
+  color: #4a5068
+}
+
+.tag.delete {
+  background: #fde8ec;
+  color: #b92242
+}
+
+.skeleton {
+  display: inline-block;
+  height: .8em;
+  max-width: 100%;
+  border-radius: 6px;
+  background: linear-gradient(90deg,#6942ed1c 25%,#6942ed0b 50%,#6942ed1c 75%) 0 0/200% 100%;
+  animation: shimmer 1.4s linear infinite
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -200% 0
+  }
+}
+
+@media(prefers-reduced-motion:reduce) {
+  .skeleton {
+    animation: none
+  }
+}
+
 .empty {
   display: grid;
   justify-items: center;

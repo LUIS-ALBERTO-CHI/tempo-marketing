@@ -7,6 +7,11 @@ un evento fuera de horario), u **horas usadas**, que se descuentan (salir tempra
 disponible es la suma de todas las horas extra menos todas las usadas, sin importar el mes. No se pueden
 usar más horas de las disponibles.
 
+La pestaña **Equipo** muestra el historial completo (todos los meses) con el saldo después de cada registro,
+y los **cambios recientes**: quién creó, editó o eliminó cada registro y cómo era antes. Lo eliminado se
+conserva ahí. Como la app no tiene inicio de sesión, «quién» es el nombre que la persona elige en el
+formulario (se recuerda en su navegador); sirve de referencia, no de prueba.
+
 ## Desarrollo
 
 ```bash
@@ -35,6 +40,7 @@ Para usar esa misma base en local: `vercel link` y luego `vercel env pull .env`.
 | `src/lib/team.ts` | Integrantes del equipo y cálculo de duración y saldo |
 | `src/lib/db.ts` | Conexión a Neon y esquema de la tabla |
 | `src/lib/entries.ts` | Validación y consultas SQL |
-| `src/pages/api/entries/` | Endpoints `GET`/`POST` y `PUT`/`DELETE` |
+| `src/pages/api/entries/` | Endpoints `GET`/`POST` y `PUT`/`DELETE` (las escrituras llevan `?author=`) |
+| `src/pages/api/changes.ts` | Endpoint `GET` del registro de cambios |
 
 La API no tiene autenticación: quien tenga la URL puede leer y modificar registros.

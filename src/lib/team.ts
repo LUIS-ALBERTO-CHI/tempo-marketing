@@ -21,6 +21,18 @@ export interface Entry {
 
 export type EntryInput = Omit<Entry, 'id'>;
 
+/** Una línea del registro de cambios: quién creó, editó o eliminó un registro, y cómo era antes y después. */
+export interface Change {
+  id: number;
+  action: 'create' | 'update' | 'delete';
+  /** Índice en TEAM de quien hizo el cambio, tal como lo indicó en el formulario (la app no tiene inicio de sesión). */
+  author: number;
+  before: EntryInput | null;
+  after: EntryInput | null;
+  /** YYYY-MM-DD HH:MM, hora de Mérida */
+  at: string;
+}
+
 /** Minutos entre inicio y fin; si el fin es menor, el turno termina al día siguiente. */
 export function minutes({ start, end }: Pick<Entry, 'start' | 'end'>) {
   const toMinutes = (time: string) => +time.slice(0, 2) * 60 + +time.slice(3);

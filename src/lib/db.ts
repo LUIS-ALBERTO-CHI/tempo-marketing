@@ -18,6 +18,16 @@ const SCHEMA = [
   )`,
   // Para las tablas creadas antes de que existieran las horas usadas.
   `ALTER TABLE entries ADD COLUMN IF NOT EXISTS used BOOLEAN NOT NULL DEFAULT false`,
+  // Registro de cambios. No referencia a entries: debe conservar también lo que se elimina.
+  `CREATE TABLE IF NOT EXISTS changes (
+    id           INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    entry_id     INTEGER      NOT NULL,
+    action       VARCHAR(6)   NOT NULL CHECK (action IN ('create', 'update', 'delete')),
+    author       SMALLINT     NOT NULL,
+    before_data  JSONB,
+    after_data   JSONB,
+    changed_at   TIMESTAMPTZ  NOT NULL DEFAULT now()
+  )`,
 ];
 
 async function connect(): Promise<Query> {
