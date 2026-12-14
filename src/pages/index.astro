@@ -1,0 +1,19 @@
+---
+import Tempo from '../components/Tempo.tsx';
+// Se inyecta tal cual (sin pasar por el procesador de CSS) para conservar el diseño original.
+import css from '../styles/tempo.css?raw';
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Tempo | Horas extra de Marketing</title>
+    <link rel="icon" href="data:," />
+    <style is:inline set:html={css}></style>
+  </head>
+  <body>
+    <div id="app"><Tempo client:only="react" /></div>
+  </body>
+</html>
