@@ -444,12 +444,12 @@ dialog::backdrop {
   backdrop-filter: blur(3px)
 }
 
-form,form label {
+form,form label,.field {
   display: grid;
   gap: 18px
 }
 
-form label {
+form label,.field {
   gap: 7px;
   font-size: 14px;
   font-weight: 600
@@ -472,7 +472,7 @@ textarea {
   min-height: 90px
 }
 
-.times label {
+.times select {
   flex: 1;
   min-width: 0
 }

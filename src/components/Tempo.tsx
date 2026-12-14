@@ -18,10 +18,10 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { TEAM, balance, duration, minutes, overdraft, type Entry } from '../lib/team';
+import { TEAM, balance, clock, duration, minutes, overdraft, type Entry } from '../lib/team';
 
 type Draft = Omit<Entry, 'id' | 'day'> & { id?: number; day?: string; remove?: boolean };
-type Field = 'person' | 'day' | 'start' | 'end' | 'activity';
+type Field = 'person' | 'day' | 'activity';
 
 const MONTHS = 'Enero Febrero Marzo Abril Mayo Junio Julio Agosto Septiembre Octubre Noviembre Diciembre'.split(' ');
 const EMPTY: Draft = { person: 0, start: '', end: '', activity: '', used: false };
@@ -75,12 +75,71 @@ function Wave() {
   );
 }
 
+const HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1));
+const MINUTES = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0'));
+
+/**
+ * Selector de hora en formato de 12 horas. Entrega 'HH:MM' en 24 h, o '' mientras falte alguna parte.
+ * Solo lee `value` al montarse: para cargar otra hora hay que cambiarle la `key`.
+ */
+function TimeField({ label, value, onChange }: { label: string; value: string; onChange: (time: string) => void }) {
+  const [parts, setParts] = useState(() => {
+    if (!value) return { hour: '', minute: '', period: '' };
+    const hour = +value.slice(0, 2);
+    return { hour: String(((hour + 11) % 12) + 1), minute: value.slice(3), period: hour < 12 ? 'am' : 'pm' };
+  });
+
+  const part = (name: keyof typeof parts, title: string) => ({
+    required: true,
+    'aria-label': title + ' de ' + label.toLowerCase(),
+    value: parts[name],
+    onChange: (event: ChangeEvent<HTMLSelectElement>) => {
+      const next = { ...parts, [name]: event.target.value };
+      setParts(next);
+      const hour24 = (+next.hour % 12) + (next.period === 'pm' ? 12 : 0);
+      onChange(
+        next.hour && next.minute && next.period ? String(hour24).padStart(2, '0') + ':' + next.minute : '',
+      );
+    },
+  });
+
+  // Los minutos van de 5 en 5; si el registro tiene otro valor, se conserva como opción.
+  const minuteOptions = MINUTES.includes(parts.minute) || !parts.minute ? MINUTES : [...MINUTES, parts.minute].sort();
+
+  return (
+    <div className="field" role="group" aria-label={label}>
+      {label}
+      <div className="times">
+        <select {...part('hour', 'Hora')}>
+          <option value="">Hora</option>
+          {HOURS.map((hour) => (
+            <option key={hour}>{hour}</option>
+          ))}
+        </select>
+        <select {...part('minute', 'Minutos')}>
+          <option value="">Min</option>
+          {minuteOptions.map((minute) => (
+            <option key={minute}>{minute}</option>
+          ))}
+        </select>
+        <select {...part('period', 'a. m. o p. m.')}>
+          <option value="">am/pm</option>
+          <option value="am">a. m.</option>
+          <option value="pm">p. m.</option>
+        </select>
+      </div>
+    </div>
+  );
+}
+
 export default function Tempo() {
   const [tab, setTab] = useState(0);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [month, setMonth] = useState('');
   const [person, setPerson] = useState(-1);
   const [form, setForm] = useState<Draft>(EMPTY);
+  /** Veces que se ha abierto el formulario; como `key`, reinicia los selectores de hora en cada apertura. */
+  const [opened, setOpened] = useState(0);
   const [formError, setFormError] = useState('');
   const [status, setStatus] = useState('Cargando…');
   const [saving, setSaving] = useState(false);
@@ -124,6 +183,7 @@ export default function Tempo() {
 
   function openForm(entry?: Entry) {
     setFormError('');
+    setOpened((times) => times + 1);
     setForm(
       entry || {
         ...EMPTY,
@@ -373,7 +433,7 @@ export default function Tempo() {
                       <td>{TEAM[entry.person][0]}</td>
                       <td>{entry.day.split('-').reverse().join('/')}</td>
                       <td>
-                        {entry.start} – {entry.end}
+                        {clock(entry.start)} – {clock(entry.end)}
                         {entry.end < entry.start ? ' (+1)' : ''}
                       </td>
                       <td>{entry.activity}</td>
@@ -464,16 +524,18 @@ export default function Tempo() {
                 Fecha
                 <input type="date" {...field('day')} />
               </label>
-              <div className="times">
-                <label>
-                  Inicio
-                  <input type="time" {...field('start')} />
-                </label>
-                <label>
-                  Fin
-                  <input type="time" {...field('end')} />
-                </label>
-              </div>
+              <TimeField
+                key={'start' + opened}
+                label="Inicio"
+                value={form.start}
+                onChange={(start) => setForm((draft) => ({ ...draft, start }))}
+              />
+              <TimeField
+                key={'end' + opened}
+                label="Fin"
+                value={form.end}
+                onChange={(end) => setForm((draft) => ({ ...draft, end }))}
+              />
               <b className="summary">
                 <Clock3 />
                 {duration(minutes(form))}

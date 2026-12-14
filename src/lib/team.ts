@@ -27,6 +27,12 @@ export function minutes({ start, end }: Pick<Entry, 'start' | 'end'>) {
   return (1440 + toMinutes(end) - toMinutes(start)) % 1440;
 }
 
+/** Hora en formato de 12 horas: '18:30' → '6:30 p. m.' */
+export function clock(time: string) {
+  const hour = +time.slice(0, 2);
+  return ((hour + 11) % 12) + 1 + time.slice(2) + (hour < 12 ? ' a. m.' : ' p. m.');
+}
+
 export function duration(total: number) {
   const abs = Math.abs(total);
   return (total < 0 ? '−' : '') + Math.floor(abs / 60) + ' h ' + String(abs % 60).padStart(2, '0') + ' min';
