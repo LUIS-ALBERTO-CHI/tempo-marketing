@@ -5,7 +5,7 @@ import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
   // La dirección pública: las vistas previas al compartir el enlace necesitan la URL completa de la imagen.
-  site: 'https://tempo-kappa-six.vercel.app',
+  site: 'https://tempo-marketing.vercel.app',
   // La página se prerenderiza; solo /api/* se ejecuta como función en Vercel.
   output: 'static',
   adapter: vercel(),
