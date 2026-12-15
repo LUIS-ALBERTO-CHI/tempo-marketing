@@ -9,7 +9,6 @@ import {
   LayoutDashboard,
   Pencil,
   Plus,
-  Timer,
   Trash2,
   TriangleAlert,
   Users,
@@ -446,9 +445,7 @@ export default function Tempo() {
       <header>
         <div className="wrap bar">
           <div className="logo">
-            <span>
-              <Timer size={26} />
-            </span>
+            <img src="/icon-192.png" alt="" width={37} height={37} />
             Tempo
           </div>
           <nav>

@@ -6,6 +6,7 @@ import '../styles/globals.css';
 // dentro de la capa `legacy` para que quede por debajo de los estilos de shadcn (ver globals.css).
 import css from '../styles/tempo.css?raw';
 
+const description = 'Banco de horas extra del equipo de Marketing.';
 const layered = `@layer theme, legacy, base, components, utilities;\n@layer legacy {\n${css}\n}`;
 ---
 
@@ -15,7 +16,21 @@ const layered = `@layer theme, legacy, base, components, utilities;\n@layer lega
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Tempo | Horas extra de Marketing</title>
-    <link rel="icon" href="data:," />
+    <meta name="description" content={description} />
+    {/* Los íconos están en public/ y salen de logo.png. El .ico trae 16, 32 y 48 px para la pestaña. */}
+    <link rel="icon" href="/favicon.ico" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="apple-mobile-web-app-title" content="Tempo" />
+    {/* Vista previa al compartir el enlace (WhatsApp, Slack…). */}
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Tempo" />
+    <meta property="og:title" content="Tempo | Horas extra de Marketing" />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={new URL('/og-image.png', Astro.site)} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
     <style is:inline set:html={layered}></style>
   </head>
   <body>

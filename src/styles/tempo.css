@@ -77,7 +77,7 @@ header {
   letter-spacing: -1.1px
 }
 
-.logo span,.avatar {
+.avatar {
   display: grid;
   place-items: center;
   border-radius: 12px;
@@ -87,10 +87,9 @@ header {
   height: 37px
 }
 
-.logo svg {
-  width: 27px;
-  height: 27px;
-  stroke-width: 2
+.logo img {
+  width: 37px;
+  height: 37px
 }
 
 .workspace,header nav {

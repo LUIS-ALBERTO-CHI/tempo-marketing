@@ -49,6 +49,8 @@ Para usar esa misma base en local: `vercel link` y luego `vercel env pull .env`.
 | Archivo | Contenido |
 | --- | --- |
 | `src/components/Tempo.tsx` | Toda la interfaz |
+| `logo.png` | El logo original. De él salen los archivos de `public/` |
+| `public/` | Íconos de la pestaña (`favicon.ico`), del teléfono (`apple-touch-icon.png`, `icon-*.png`, `manifest.webmanifest`) e imagen al compartir el enlace (`og-image.png`) |
 | `src/components/controls.tsx` | Controles de la app (lista desplegable, calendario, selector de mes, control segmentado), montados sobre shadcn/ui |
 | `src/components/lottie.tsx` | Reproductor de animaciones Lottie (se descarga aparte, solo cuando hace falta) |
 | `src/assets/lottie/` | Las animaciones en formato Lottie: `sin-registros.json` (tablas vacías), y `guardado.json` y `eliminado.json` (ventana de confirmación al guardar o eliminar). Se pueden sustituir por otras de LottieFiles con el mismo nombre |
