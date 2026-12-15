@@ -2,7 +2,8 @@
 
 Banco de horas del equipo. Astro + React en el cliente, API en `/api/entries` y Postgres en Neon.
 
-Cada registro es de uno de dos tipos: **horas extra**, que se abonan al saldo del integrante (por ejemplo,
+Cada registro es una cantidad de horas en una fecha («obtuve 5 horas», «voy a tomar 2 el viernes»), sin hora
+de inicio ni de fin, y es de uno de dos tipos: **horas extra**, que se abonan al saldo del integrante (por ejemplo,
 un evento fuera de horario), u **horas usadas**, que se descuentan (salir temprano, entrar tarde). El saldo
 disponible es la suma de todas las horas extra menos todas las usadas, sin importar el mes. No se pueden
 usar más horas de las disponibles.
@@ -37,11 +38,13 @@ Para usar esa misma base en local: `vercel link` y luego `vercel env pull .env`.
 | --- | --- |
 | `src/components/Tempo.tsx` | Toda la interfaz |
 | `src/components/controls.tsx` | Controles de la app (lista desplegable, calendario, selector de mes, control segmentado), montados sobre shadcn/ui |
+| `src/components/lottie.tsx` | Reproductor de animaciones Lottie (se descarga aparte, solo cuando hace falta) |
+| `src/assets/lottie/` | Las animaciones en formato Lottie: `sin-registros.json` (tablas vacías) y `guardado.json` (aviso al guardar). Se pueden sustituir por otras de LottieFiles con el mismo nombre |
 | `src/components/ui/` | Componentes de [shadcn/ui](https://ui.shadcn.com) generados con su CLI (`npx shadcn@latest add …`); configuración en `components.json` |
 | `src/styles/globals.css` | Tailwind y el tema de shadcn/ui con los colores de Tempo |
 | `src/styles/tempo.css` | Estilos del resto de la app: encabezado, tarjetas, tablas, botones, etiquetas y skeletons |
 | `src/lib/team.ts` | Integrantes del equipo y cálculo de duración y saldo |
-| `src/lib/db.ts` | Conexión a Neon y esquema de la tabla |
+| `src/lib/db.ts` | Conexión a Neon y esquema de las tablas; convierte sola las tablas del formato anterior (con hora de inicio y fin) |
 | `src/lib/entries.ts` | Validación y consultas SQL |
 | `src/pages/api/entries/` | Endpoints `GET`/`POST` y `PUT`/`DELETE` (las escrituras llevan `?author=`) |
 | `src/pages/api/changes.ts` | Endpoint `GET` del registro de cambios |

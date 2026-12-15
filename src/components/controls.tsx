@@ -39,6 +39,7 @@ export function Select<T extends string | number>({
   placeholder,
   icon,
   className,
+  errorId,
 }: {
   /** Nombre accesible; el texto visible del campo lo pone quien usa el componente. */
   label: string;
@@ -49,6 +50,8 @@ export function Select<T extends string | number>({
   placeholder?: string;
   icon?: ReactNode;
   className?: string;
+  /** Si el campo tiene un error, el id del elemento con el aviso: marca el campo en rojo y lo enlaza con él. */
+  errorId?: string;
 }) {
   const known = options.some((option) => option.value === value);
   return (
@@ -57,7 +60,12 @@ export function Select<T extends string | number>({
       value={known ? value : null}
       onValueChange={(next) => next !== null && onChange(next as T)}
     >
-      <SelectTrigger aria-label={label} className={cn(FIELD, 'data-[size=default]:h-11', className)}>
+      <SelectTrigger
+        aria-label={label}
+        aria-invalid={errorId ? true : undefined}
+        aria-describedby={errorId}
+        className={cn(FIELD, 'data-[size=default]:h-11', className)}
+      >
         {icon}
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>

@@ -308,6 +308,12 @@ small {
   padding: 0 13px
 }
 
+/* Junto al botón principal, el secundario mide lo mismo. */
+.heading .outline {
+  height: 44px;
+  padding: 0 17px
+}
+
 .scroll {
   overflow: auto
 }
@@ -331,7 +337,7 @@ th {
   font-weight: 500
 }
 
-td:nth-child(4) {
+.activity,.what {
   white-space: normal;
   overflow-wrap: anywhere;
   min-width: 155px;
@@ -399,14 +405,21 @@ td:nth-child(4) {
   font-size: 16px
 }
 
-.empty svg {
-  width: 42px;
-  height: 42px;
-  color: #8061e9;
-  background: #f2eeff;
-  padding: 9px;
-  border-radius: 13px;
-  margin-bottom: 6px
+/* Animaciones Lottie: el tamaño se fija aquí para que nada salte mientras llega el reproductor. */
+.lottie {
+  display: block;
+  flex: none
+}
+
+.empty .lottie {
+  width: 112px;
+  height: 112px
+}
+
+.toast .lottie {
+  width: 28px;
+  height: 28px;
+  margin: -5px 0 -5px -4px
 }
 
 footer {
@@ -463,6 +476,27 @@ textarea:focus {
   outline: 0;
   border-color: var(--purple);
   box-shadow: 0 0 0 3px #6942ed24
+}
+
+/* «(opcional)» junto al nombre de un campo. */
+label small {
+  display: inline;
+  margin: 0
+}
+
+/* Aviso de error debajo de su campo. */
+.error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: #b92242;
+  font-weight: 500
+}
+
+.error svg,.summary svg {
+  width: 16px;
+  height: 16px
 }
 
 button:focus-visible {
@@ -565,7 +599,16 @@ form .primary {
   .month {
     flex: 1
   }
-  .primary,.outline {
+  .two {
+    flex-wrap: wrap
+  }
+  .two .month {
+    flex-basis: 100%
+  }
+  .two>button {
+    flex: 1
+  }
+  .primary,.outline,.heading .outline {
     padding: 0 10px;
     gap: 5px
   }
@@ -623,6 +666,94 @@ form .primary {
   }
   dialog {
     padding: 18px
+  }
+}
+
+/* En el celular cada fila de una tabla se muestra como tarjeta; las celdas se acomodan por su clase. */
+@media(max-width:640px) {
+  .scroll {
+    overflow: visible
+  }
+  table,tbody,td {
+    display: block
+  }
+  table {
+    white-space: normal
+  }
+  /* Los encabezados se ocultan a la vista, pero un lector de pantalla los sigue leyendo. */
+  thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%)
+  }
+  tbody tr {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 5px 7px;
+    padding: 14px 12px;
+    border-top: 1px solid #edecf4
+  }
+  td {
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    border: 0
+  }
+  .who {
+    grid-area: 1/1/2/3;
+    font-size: 15px;
+    font-weight: 600
+  }
+  .length,.action {
+    grid-area: 1/3;
+    justify-self: end
+  }
+  .day,.at {
+    color: var(--muted-text)
+  }
+  .day {
+    grid-area: 2/1/3/3
+  }
+  .kind {
+    grid-area: 2/3;
+    justify-self: end
+  }
+  .activity {
+    grid-area: 3/1/4/3
+  }
+  /* Sin actividad anotada, la tarjeta no deja el renglón en blanco. */
+  .activity:empty {
+    display: none
+  }
+  .after {
+    grid-area: 4/1/5/3
+  }
+  .after::before {
+    content: "Saldo: ";
+    color: var(--muted-text)
+  }
+  .edit {
+    grid-area: 3/3/5/4;
+    justify-self: end
+  }
+  /* Más superficie para el dedo, sin hacer más alta la tarjeta. */
+  .edit button {
+    padding: 13px;
+    margin: -8px -10px -8px 0
+  }
+  .at {
+    grid-area: 2/1/3/4;
+    font-size: 13px
+  }
+  .what {
+    grid-area: 3/1/4/4
+  }
+  footer {
+    padding: 14px 12px;
+    border-top: 1px solid #edecf4
   }
 }
 

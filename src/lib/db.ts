@@ -3,18 +3,18 @@ import { neon } from '@neondatabase/serverless';
 type Row = Record<string, unknown>;
 export type Query = (text: string, params?: unknown[]) => Promise<Row[]>;
 
-const SCHEMA = [
+/** Minutos entre dos horas (de tipo TIME); si la segunda es menor, se entiende que es del día siguiente. */
+const between = (start: string, end: string) => `(1440 + (EXTRACT(EPOCH FROM ${end} - ${start}) / 60)::int) % 1440`;
+
+export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS entries (
     id          INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     person      SMALLINT     NOT NULL CHECK (person BETWEEN 0 AND 2),
     day         DATE         NOT NULL,
-    start_time  TIME         NOT NULL,
-    end_time    TIME         NOT NULL,
+    minutes     SMALLINT     NOT NULL CONSTRAINT entries_minutes CHECK (minutes BETWEEN 1 AND 1440),
     activity    VARCHAR(500) NOT NULL,
     used        BOOLEAN      NOT NULL DEFAULT false,
-    created_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
-    CONSTRAINT entries_no_duplicates UNIQUE (person, day, start_time, end_time),
-    CONSTRAINT entries_has_duration CHECK (start_time <> end_time)
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
   )`,
   // Para las tablas creadas antes de que existieran las horas usadas.
   `ALTER TABLE entries ADD COLUMN IF NOT EXISTS used BOOLEAN NOT NULL DEFAULT false`,
@@ -28,6 +28,33 @@ const SCHEMA = [
     after_data   JSONB,
     changed_at   TIMESTAMPTZ  NOT NULL DEFAULT now()
   )`,
+  // Antes cada registro guardaba hora de inicio y de fin; ahora guarda solo la cantidad de horas.
+  // En las tablas con el formato anterior se calcula esa cantidad, una sola vez (al terminar, start_time
+  // ya no es obligatoria y el bloque no vuelve a entrar). Las horas originales se conservan en
+  // start_time y end_time, que ya no se usan; los registros nuevos las dejan vacías.
+  `DO $$ BEGIN
+    IF EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'entries'
+        AND column_name = 'start_time' AND is_nullable = 'NO'
+    ) THEN
+      ALTER TABLE entries ADD COLUMN IF NOT EXISTS minutes SMALLINT;
+      UPDATE entries SET minutes = ${between('start_time', 'end_time')} WHERE minutes IS NULL;
+      ALTER TABLE entries
+        ALTER COLUMN minutes SET NOT NULL,
+        ADD CONSTRAINT entries_minutes CHECK (minutes BETWEEN 1 AND 1440),
+        ALTER COLUMN start_time DROP NOT NULL,
+        ALTER COLUMN end_time DROP NOT NULL,
+        DROP CONSTRAINT IF EXISTS entries_no_duplicates,
+        DROP CONSTRAINT IF EXISTS entries_has_duration;
+      UPDATE changes SET before_data = before_data || jsonb_build_object('minutes',
+        ${between("(before_data->>'start')::time", "(before_data->>'end')::time")})
+        WHERE before_data ? 'start' AND NOT before_data ? 'minutes';
+      UPDATE changes SET after_data = after_data || jsonb_build_object('minutes',
+        ${between("(after_data->>'start')::time", "(after_data->>'end')::time")})
+        WHERE after_data ? 'start' AND NOT after_data ? 'minutes';
+    END IF;
+  END $$`,
 ];
 
 async function connect(): Promise<Query> {

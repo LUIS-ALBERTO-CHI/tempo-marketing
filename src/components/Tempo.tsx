@@ -1,18 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  Check,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
   Clock3,
   Download,
-  FileClock,
   Hourglass,
   LayoutDashboard,
   Pencil,
   Plus,
   Timer,
   Trash2,
+  TriangleAlert,
   Users,
   X,
 } from 'lucide-react';
@@ -21,7 +20,6 @@ import {
   balance,
   clock,
   duration,
-  minutes,
   overdraft,
   type Change,
   type Entry,
@@ -29,10 +27,13 @@ import {
 } from '../lib/team';
 import { PortalContainer } from '../lib/portal';
 import { DatePicker, MonthPicker, Segmented, Select } from './controls';
+import { Lottie, loadLottie } from './lottie';
+import savedAnimation from '../assets/lottie/guardado.json';
+import emptyAnimation from '../assets/lottie/sin-registros.json';
 
 type Draft = Omit<Entry, 'id' | 'day'> & { id?: number; day?: string; remove?: boolean };
 
-const EMPTY: Draft = { person: 0, start: '', end: '', activity: '', used: false };
+const EMPTY: Draft = { person: 0, minutes: 0, activity: '', used: false };
 const PEOPLE = TEAM.map(([name], index) => ({ value: index, label: name }));
 const KINDS = [
   { value: false, label: 'Horas extra' },
@@ -53,7 +54,7 @@ const AUTHOR_KEY = 'tempo-author';
 
 /** Minutos de las horas extra de la lista, o de las horas usadas si `used` es true. */
 const sum = (list: Entry[], used = false) =>
-  list.reduce((total, entry) => total + (entry.used === used ? minutes(entry) : 0), 0);
+  list.reduce((total, entry) => total + (entry.used === used ? entry.minutes : 0), 0);
 const count = (n: number) => n + (n === 1 ? ' registro' : ' registros');
 const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Merida' }).format(new Date());
 /** '2026-12-14' → '14/12/2026' */
@@ -61,25 +62,52 @@ const dmy = (day: string) => day.split('-').reverse().join('/');
 const kind = (used: boolean) => (used ? 'Usadas' : 'Extra');
 /** Un registro en una línea, para el registro de cambios. */
 const describe = (data: EntryInput) =>
-  [
-    TEAM[data.person][0],
-    dmy(data.day),
-    clock(data.start) + ' – ' + clock(data.end),
-    kind(data.used),
-    data.activity,
-  ].join(' · ');
+  [TEAM[data.person][0], dmy(data.day), duration(data.minutes), kind(data.used), data.activity].filter(Boolean).join(' · ');
+
+/** Duración para avisos: 30 → '30 min', 60 → '1 h', 90 → '1 h 30 min'. */
+const span = (total: number) =>
+  [Math.floor(total / 60) && Math.floor(total / 60) + ' h', total % 60 && (total % 60) + ' min'].filter(Boolean).join(' ');
+/**
+ * Columnas de cada tabla: [encabezado, clase de la celda]. En el celular las filas se muestran como
+ * tarjetas y tempo.css acomoda cada celda por su clase.
+ */
+type Column = readonly [heading: string, name: string];
+const COLUMNS: Column[] = [
+  ['Integrante', 'who'],
+  ['Fecha', 'day'],
+  ['Actividad', 'activity'],
+  ['Tipo', 'kind'],
+  ['Horas', 'length'],
+  ['Saldo', 'after'],
+  ['', 'edit'],
+];
+const CHANGE_COLUMNS: Column[] = [
+  ['Cuándo', 'at'],
+  ['Quién', 'who'],
+  ['Cambio', 'action'],
+  ['Registro', 'what'],
+];
 
 const Skeleton = ({ width }: { width: number }) => <span className="skeleton" style={{ width }} aria-hidden="true" />;
 
 /** Filas de relleno para una tabla mientras cargan los datos; las columnas sin encabezado quedan vacías. */
-const skeletonRows = (headings: string[]) =>
+const skeletonRows = (columns: Column[]) =>
   Array.from({ length: 4 }, (_, row) => (
     <tr key={row}>
-      {headings.map((heading, column) => (
-        <td key={column}>{heading && <Skeleton width={column === 3 ? 170 : 78} />}</td>
+      {columns.map(([heading, name]) => (
+        <td key={name} className={name}>
+          {heading && <Skeleton width={name === 'activity' || name === 'what' ? 170 : 78} />}
+        </td>
       ))}
     </tr>
   ));
+
+const FieldError = ({ id, children }: { id: string; children: string }) => (
+  <small id={id} className="error" role="alert">
+    <TriangleAlert />
+    {children}
+  </small>
+);
 
 class ApiError extends Error {}
 
@@ -118,66 +146,15 @@ function Wave() {
   );
 }
 
-const HOURS = Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }));
-const MINUTES = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0'));
-const PERIODS = [
-  { value: 'am', label: 'a. m.' },
-  { value: 'pm', label: 'p. m.' },
-];
-
-/**
- * Selector de hora en formato de 12 horas. Entrega 'HH:MM' en 24 h, o '' mientras falte alguna parte.
- * Solo lee `value` al montarse: para cargar otra hora hay que cambiarle la `key`.
- */
-function TimeField({ label, value, onChange }: { label: string; value: string; onChange: (time: string) => void }) {
-  const [parts, setParts] = useState(() => {
-    if (!value) return { hour: '', minute: '', period: '' };
-    const hour = +value.slice(0, 2);
-    return { hour: String(((hour + 11) % 12) + 1), minute: value.slice(3), period: hour < 12 ? 'am' : 'pm' };
-  });
-
-  const set = (name: keyof typeof parts) => (text: string) => {
-    const next = { ...parts, [name]: text };
-    setParts(next);
-    const hour24 = (+next.hour % 12) + (next.period === 'pm' ? 12 : 0);
-    onChange(next.hour && next.minute && next.period ? String(hour24).padStart(2, '0') + ':' + next.minute : '');
-  };
-
-  // Los minutos van de 5 en 5; si el registro tiene otro valor, se conserva como opción.
-  const minutes5 = MINUTES.includes(parts.minute) || !parts.minute ? MINUTES : [...MINUTES, parts.minute].sort();
-  const name = label.toLowerCase();
-
-  return (
-    <div className="field" role="group" aria-label={label}>
-      {label}
-      <div className="times">
-        <Select
-          className="min-w-0 flex-1"
-          label={'Hora de ' + name}
-          placeholder="Hora"
-          value={parts.hour}
-          options={HOURS}
-          onChange={set('hour')}
-        />
-        <Select
-          className="min-w-0 flex-1"
-          label={'Minutos de ' + name}
-          placeholder="Min"
-          value={parts.minute}
-          options={minutes5.map((minute) => ({ value: minute, label: minute }))}
-          onChange={set('minute')}
-        />
-        <Segmented
-          className="shrink-0"
-          label={'a. m. o p. m. de ' + name}
-          value={parts.period}
-          options={PERIODS}
-          onChange={set('period')}
-        />
-      </div>
-    </div>
-  );
-}
+/** Opciones para la cantidad de horas: de 0 a 12 h, y los minutos de 5 en 5. */
+const HOURS = Array.from({ length: 13 }, (_, hours) => hours);
+const MINUTES = Array.from({ length: 12 }, (_, i) => i * 5);
+/** La lista de opciones, más el valor actual si no está en ella (un registro de 14 h, o de 1 h 07 min). */
+const withCurrent = (list: number[], current: number, unit: string) =>
+  (list.includes(current) ? list : [...list, current].sort((a, b) => a - b)).map((value) => ({
+    value,
+    label: (unit === 'min' ? String(value).padStart(2, '0') : value) + ' ' + unit,
+  }));
 
 export default function Tempo() {
   const [tab, setTab] = useState(0);
@@ -188,8 +165,11 @@ export default function Tempo() {
   /** Quién hace los cambios (índice de TEAM), o -1 si aún no lo ha indicado. */
   const [author, setAuthor] = useState(-1);
   const [form, setForm] = useState<Draft>(EMPTY);
-  /** Veces que se ha abierto el formulario; como `key`, reinicia los selectores de hora en cada apertura. */
-  const [opened, setOpened] = useState(0);
+  /** Si ya se intentó guardar: desde entonces los avisos de cada campo se muestran y se actualizan al corregir. */
+  const [submitted, setSubmitted] = useState(false);
+  /** Intentos de guardar con errores; cada uno lleva el foco al primer campo con problema. */
+  const [attempt, setAttempt] = useState(0);
+  /** Error que devolvió el servidor al guardar. */
   const [formError, setFormError] = useState('');
   const [status, setStatus] = useState(LOADING);
   const [saving, setSaving] = useState(false);
@@ -224,6 +204,10 @@ export default function Tempo() {
   }, []);
 
   useEffect(() => {
+    if (attempt) dialog.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [attempt]);
+
+  useEffect(() => {
     setMonth(today().slice(0, 7));
     try {
       const saved = Number(localStorage.getItem(AUTHOR_KEY) ?? -1);
@@ -247,10 +231,7 @@ export default function Tempo() {
     (entry) => (person < 0 || person === entry.person) && (tab !== USED || entry.used),
   );
   const visible = tab === 0 ? filtered.slice(0, 5) : filtered;
-  const headings = ['Integrante', 'Fecha', 'Horario', 'Actividad', 'Tipo', 'Duración', 'Saldo', ''].filter(
-    (heading) => heading !== 'Saldo' || tab === TEAM_TAB,
-  );
-  const changeHeadings = ['Cuándo', 'Quién', 'Cambio', 'Registro'];
+  const columns = COLUMNS.filter(([heading]) => heading !== 'Saldo' || tab === TEAM_TAB);
   const visibleChanges = changes.filter(
     (change) => person < 0 || change.after?.person === person || change.before?.person === person,
   );
@@ -260,7 +241,7 @@ export default function Tempo() {
   const balanceAfter = new Map<number, number>();
   const running: number[] = TEAM.map(() => 0);
   for (const entry of [...entries].reverse()) {
-    running[entry.person] += (entry.used ? -1 : 1) * minutes(entry);
+    running[entry.person] += (entry.used ? -1 : 1) * entry.minutes;
     balanceAfter.set(entry.id, running[entry.person]);
   }
 
@@ -274,13 +255,16 @@ export default function Tempo() {
     .filter(Boolean)
     .join(' · ');
 
-  function openForm(entry?: Entry) {
+  /** Abre el formulario para editar `entry` o, sin él, para un registro nuevo: de horas usadas si `used`, de horas extra si no. */
+  function openForm(entry?: Entry, used = false) {
     setFormError('');
-    setOpened((times) => times + 1);
+    setSubmitted(false);
+    // El aviso de «guardado» es una animación: se descarga el reproductor mientras se llena el formulario.
+    loadLottie().catch(() => {});
     setForm(
       entry || {
         ...EMPTY,
-        used: tab === USED,
+        used,
         person: Math.max(0, person),
         day: today().startsWith(month) ? today() : month + '-01',
       },
@@ -288,32 +272,35 @@ export default function Tempo() {
     dialog.current?.showModal();
   }
 
-  /** Mismas reglas que valida la API, para avisar sin esperar al servidor. */
+  /** Mismas reglas que valida la API, para avisar sin esperar al servidor. Devuelve el aviso de cada campo con problema. */
   function validate(draft: Draft) {
-    const { person, day, start, end, activity, id, remove } = draft;
-    const noAuthor = author < 0 ? 'Indica quién hace el cambio.' : '';
-    if (remove) return noAuthor;
-    if (!start || !end) return 'Elige la hora de inicio y la de fin.';
-    if (start === end) return 'La hora de inicio y la de fin no pueden ser iguales.';
-    if (!activity.trim()) return 'Escribe la actividad.';
-    if (noAuthor) return noAuthor;
-    const taken = entries.some(
-      (entry) =>
-        entry.id !== id && entry.person === person && entry.day === day && entry.start === start && entry.end === end,
-    );
-    return taken ? 'Este horario ya está registrado.' : overdraft(entries, draft, id);
+    const { minutes, id, remove } = draft;
+    const problems: { amount?: string; author?: string } = {};
+    if (author < 0) problems.author = 'Indica quién hace el cambio.';
+    if (remove) return problems;
+    const amount = minutes > 0 ? overdraft(entries, draft, id) : 'Indica cuántas horas.';
+    if (amount) problems.amount = amount;
+    return problems;
   }
+
+  const problems = submitted ? validate(form) : {};
+  /** Saldo del integrante del formulario, sin contar el registro que se está editando. */
+  const current = balance(entries, form.person, form.id);
+  /** Minutos que el registro del formulario se pasa del saldo; se avisa al momento, sin esperar a guardar. */
+  const excess = form.used && form.minutes > 0 ? form.minutes - Math.max(0, current) : 0;
+  // Con exceso, el aviso es la propia línea del saldo; si falta la cantidad, una línea aparte.
+  const amountError = excess > 0 ? 'amount-summary' : problems.amount ? 'amount-error' : undefined;
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    setSaving(true);
     setFormError('');
+    if (Object.keys(validate(form)).length) {
+      setSubmitted(true);
+      setAttempt((times) => times + 1);
+      return;
+    }
+    setSaving(true);
     try {
-      const problem = validate(form);
-      if (problem) {
-        setFormError(problem);
-        return;
-      }
       const { id, remove, ...data } = form;
       const who = '?author=' + author;
       if (remove) await api(`/api/entries/${id}${who}`, 'DELETE');
@@ -340,15 +327,13 @@ export default function Tempo() {
 
   function exportCsv() {
     const csv = [
-      ['Integrante', 'Fecha', 'Tipo', 'Inicio', 'Fin', 'Duración', 'Minutos', 'Actividad'],
+      ['Integrante', 'Fecha', 'Tipo', 'Horas', 'Minutos', 'Actividad'],
       ...filtered.map((entry) => [
         TEAM[entry.person][0],
         entry.day,
         kind(entry.used),
-        entry.start,
-        entry.end,
-        duration(minutes(entry)),
-        minutes(entry),
+        duration(entry.minutes),
+        entry.minutes,
         entry.activity,
       ]),
     ]
@@ -403,7 +388,8 @@ export default function Tempo() {
       <main className="wrap" aria-busy={loading}>
         <div className="heading">
           <h1>{TITLES[tab]}</h1>
-          <div className="actions">
+          {/* «two»: hay dos botones, y en el celular el selector de mes pasa a su propio renglón. */}
+          <div className={tab === USED ? 'actions' : 'actions two'}>
             {tab !== TEAM_TAB && (
               <div className="month">
                 <button aria-label="Mes anterior" onClick={() => shiftMonth(-1)}>
@@ -415,7 +401,14 @@ export default function Tempo() {
                 </button>
               </div>
             )}
-            <button className="primary" onClick={() => openForm()}>
+            {/* Cada tipo de registro tiene su botón, así el formulario no necesita preguntarlo. */}
+            {tab !== USED && (
+              <button className="outline" onClick={() => openForm(undefined, true)}>
+                <Hourglass />
+                Usar horas
+              </button>
+            )}
+            <button className="primary" onClick={() => openForm(undefined, tab === USED)}>
               <Plus />
               {tab === USED ? 'Usar horas' : 'Registrar horas'}
             </button>
@@ -503,34 +496,30 @@ export default function Tempo() {
             <table>
               <thead>
                 <tr>
-                  {headings.map((heading) => (
-                    <th key={heading}>{heading}</th>
+                  {columns.map(([heading, name]) => (
+                    <th key={name}>{heading}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {loading && skeletonRows(headings)}
+                {loading && skeletonRows(columns)}
                 {visible.map((entry) => (
                   <tr key={entry.id}>
-                    <td>{TEAM[entry.person][0]}</td>
-                    <td>{dmy(entry.day)}</td>
-                    <td>
-                      {clock(entry.start)} – {clock(entry.end)}
-                      {entry.end < entry.start ? ' (+1)' : ''}
-                    </td>
-                    <td>{entry.activity}</td>
-                    <td>
+                    <td className="who">{TEAM[entry.person][0]}</td>
+                    <td className="day">{dmy(entry.day)}</td>
+                    <td className="activity">{entry.activity}</td>
+                    <td className="kind">
                       <span className={entry.used ? 'tag used' : 'tag'}>{kind(entry.used)}</span>
                     </td>
-                    <td>
-                      <b>{duration(minutes(entry))}</b>
+                    <td className="length">
+                      <b>{duration(entry.minutes)}</b>
                     </td>
                     {tab === TEAM_TAB && (
-                      <td className={balanceAfter.get(entry.id)! < 0 ? 'danger' : ''}>
+                      <td className={balanceAfter.get(entry.id)! < 0 ? 'after danger' : 'after'}>
                         {duration(balanceAfter.get(entry.id)!)}
                       </td>
                     )}
-                    <td>
+                    <td className="edit">
                       <button aria-label="Editar registro" onClick={() => openForm(entry)}>
                         <Pencil />
                       </button>
@@ -542,7 +531,7 @@ export default function Tempo() {
           </div>
           {!visible.length && !status && (
             <div className="empty">
-              <FileClock />
+              <Lottie data={emptyAnimation} loop className="lottie" />
               <b>
                 {tab === USED
                   ? 'Sin horas usadas este mes'
@@ -574,23 +563,23 @@ export default function Tempo() {
               <table>
                 <thead>
                   <tr>
-                    {changeHeadings.map((heading) => (
-                      <th key={heading}>{heading}</th>
+                    {CHANGE_COLUMNS.map(([heading, name]) => (
+                      <th key={name}>{heading}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {loading && skeletonRows(changeHeadings)}
+                  {loading && skeletonRows(CHANGE_COLUMNS)}
                   {visibleChanges.map((change) => (
                     <tr key={change.id}>
-                      <td>
+                      <td className="at">
                         {dmy(change.at.slice(0, 10))} · {clock(change.at.slice(11))}
                       </td>
-                      <td>{TEAM[change.author]?.[0] ?? '—'}</td>
-                      <td>
+                      <td className="who">{TEAM[change.author]?.[0] ?? '—'}</td>
+                      <td className="action">
                         <span className={'tag ' + change.action}>{ACTIONS[change.action]}</span>
                       </td>
-                      <td>
+                      <td className="what">
                         {describe(change.after ?? change.before!)}
                         {change.action === 'update' && change.before && <small>Antes: {describe(change.before)}</small>}
                       </td>
@@ -601,7 +590,7 @@ export default function Tempo() {
             </div>
             {!visibleChanges.length && !status && (
               <div className="empty">
-                <FileClock />
+                <Lottie data={emptyAnimation} loop className="lottie" />
                 <b>Sin cambios registrados</b>
                 <span>Aquí aparece quién crea, edita o elimina cada registro.</span>
               </div>
@@ -634,7 +623,7 @@ export default function Tempo() {
                   ? 'Editar registro'
                   : form.used
                     ? 'Usar horas'
-                    : 'Registrar horas'}
+                    : 'Registrar horas extra'}
             </h2>
             <button type="button" aria-label="Cerrar" onClick={() => dialog.current?.close()}>
               <X />
@@ -642,22 +631,24 @@ export default function Tempo() {
           </div>
           {form.remove ? (
             <p>
-              {TEAM[form.person][0]} · {dmy(form.day ?? '')} · {duration(minutes(form))}{' '}
+              {TEAM[form.person][0]} · {dmy(form.day ?? '')} · {duration(form.minutes)}{' '}
               {form.used ? 'usadas' : 'extra'}
             </p>
           ) : (
             <>
-              <div className="field">
-                Tipo
-                <Segmented
-                  className="w-full"
-                  label="Tipo"
-                  value={form.used}
-                  options={KINDS}
-                  onChange={(used) => setForm({ ...form, used })}
-                />
-                <small>{form.used ? 'Se descuentan del saldo.' : 'Se abonan al saldo.'}</small>
-              </div>
+              {/* El tipo lo decide el botón con que se abrió el formulario; solo al editar se puede corregir. */}
+              {form.id && (
+                <div className="field">
+                  Tipo
+                  <Segmented
+                    className="w-full"
+                    label="Tipo"
+                    value={form.used}
+                    options={KINDS}
+                    onChange={(used) => setForm({ ...form, used })}
+                  />
+                </div>
+              )}
               <div className="field">
                 Integrante
                 <Select
@@ -676,26 +667,44 @@ export default function Tempo() {
                   onChange={(day) => setForm({ ...form, day })}
                 />
               </div>
-              <TimeField
-                key={'start' + opened}
-                label="Inicio"
-                value={form.start}
-                onChange={(start) => setForm((draft) => ({ ...draft, start }))}
-              />
-              <TimeField
-                key={'end' + opened}
-                label="Fin"
-                value={form.end}
-                onChange={(end) => setForm((draft) => ({ ...draft, end }))}
-              />
-              <b className="summary">
-                <Clock3 />
-                {duration(minutes(form))}
-                {form.used && ' de ' + duration(Math.max(0, balance(entries, form.person, form.id))) + ' disponibles'}
-                {form.end && form.end < form.start ? ' · Termina al día siguiente' : ''}
-              </b>
+              <div className="field" role="group" aria-label="Cantidad de horas">
+                ¿Cuántas horas?
+                <div className="times">
+                  <Select
+                    className="min-w-0 flex-1"
+                    label="Horas"
+                    value={Math.floor(form.minutes / 60)}
+                    options={withCurrent(HOURS, Math.floor(form.minutes / 60), 'h')}
+                    onChange={(hours) => setForm((draft) => ({ ...draft, minutes: hours * 60 + (draft.minutes % 60) }))}
+                    errorId={amountError}
+                  />
+                  <Select
+                    className="min-w-0 flex-1"
+                    label="Minutos"
+                    value={form.minutes % 60}
+                    options={withCurrent(MINUTES, form.minutes % 60, 'min')}
+                    onChange={(rest) =>
+                      setForm((draft) => ({ ...draft, minutes: Math.floor(draft.minutes / 60) * 60 + rest }))
+                    }
+                    errorId={amountError}
+                  />
+                </div>
+                <b id="amount-summary" className={excess > 0 ? 'summary danger' : 'summary'} role="status">
+                  {excess > 0 ? <TriangleAlert /> : <Clock3 />}
+                  {excess <= 0
+                    ? 'Saldo actual: ' +
+                      duration(current) +
+                      (form.minutes ? ' · quedará en ' + duration(current + (form.used ? -1 : 1) * form.minutes) : '')
+                    : current > 0
+                      ? 'Excede por ' + span(excess) + ': solo hay ' + duration(current) + ' disponibles'
+                      : TEAM[form.person][0] + ' no tiene horas disponibles'}
+                </b>
+                {problems.amount && excess <= 0 && <FieldError id="amount-error">{problems.amount}</FieldError>}
+              </div>
               <label>
-                Actividad
+                <span>
+                  Actividad <small>(opcional)</small>
+                </span>
                 <textarea
                   maxLength={500}
                   placeholder={form.used ? 'Ej. salida temprano o entrada tarde' : '¿En qué trabajaste?'}
@@ -713,7 +722,9 @@ export default function Tempo() {
               value={author}
               options={PEOPLE}
               onChange={setAuthor}
+              errorId={problems.author && 'author-error'}
             />
+            {problems.author && <FieldError id="author-error">{problems.author}</FieldError>}
           </div>
           {formError && <span role="alert">{formError}</span>}
           <div className="actions">
@@ -733,7 +744,7 @@ export default function Tempo() {
 
       {toast && (
         <div role="status" className="toast">
-          <Check />
+          <Lottie data={savedAnimation} className="lottie" />
           {toast}
         </div>
       )}

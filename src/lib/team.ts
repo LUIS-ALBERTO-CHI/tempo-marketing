@@ -10,10 +10,9 @@ export interface Entry {
   person: number;
   /** YYYY-MM-DD */
   day: string;
-  /** HH:MM */
-  start: string;
-  /** HH:MM */
-  end: string;
+  /** Cantidad de horas del registro, en minutos (90 = 1 h 30 min). */
+  minutes: number;
+  /** Opcional: '' si no se anotó. */
   activity: string;
   /** false: horas extra, se abonan al saldo. true: horas usadas, se descuentan. */
   used: boolean;
@@ -33,12 +32,6 @@ export interface Change {
   at: string;
 }
 
-/** Minutos entre inicio y fin; si el fin es menor, el turno termina al día siguiente. */
-export function minutes({ start, end }: Pick<Entry, 'start' | 'end'>) {
-  const toMinutes = (time: string) => +time.slice(0, 2) * 60 + +time.slice(3);
-  return (1440 + toMinutes(end) - toMinutes(start)) % 1440;
-}
-
 /** Hora en formato de 12 horas: '18:30' → '6:30 p. m.' */
 export function clock(time: string) {
   const hour = +time.slice(0, 2);
@@ -54,16 +47,16 @@ export function duration(total: number) {
 export function balance(entries: Entry[], person: number, except?: number) {
   return entries.reduce(
     (total, entry) =>
-      entry.person !== person || entry.id === except ? total : total + (entry.used ? -1 : 1) * minutes(entry),
+      entry.person !== person || entry.id === except ? total : total + (entry.used ? -1 : 1) * entry.minutes,
     0,
   );
 }
 
 /** Aviso si el registro usa más horas de las que el integrante tiene disponibles; '' si no hay problema. */
-export function overdraft(entries: Entry[], entry: Pick<Entry, 'person' | 'used' | 'start' | 'end'>, except?: number) {
+export function overdraft(entries: Entry[], entry: Pick<Entry, 'person' | 'used' | 'minutes'>, except?: number) {
   if (!entry.used) return '';
   const available = Math.max(0, balance(entries, entry.person, except));
-  if (minutes(entry) <= available) return '';
+  if (entry.minutes <= available) return '';
   const name = TEAM[entry.person][0];
   return available ? `${name} solo tiene ${duration(available)} disponibles.` : `${name} no tiene horas disponibles.`;
 }
