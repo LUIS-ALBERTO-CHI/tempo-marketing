@@ -16,22 +16,39 @@ import {
   X,
 } from 'lucide-react';
 import {
+  MAX_BATCH,
+  MAX_MINUTES,
   TEAM,
   balance,
   clock,
   duration,
+  isFullDay,
+  overShift,
   overdraft,
+  shift,
+  span,
+  usedOn,
+  weekday,
   type Change,
   type Entry,
   type EntryInput,
 } from '../lib/team';
 import { PortalContainer } from '../lib/portal';
-import { DatePicker, MonthPicker, Segmented, Select } from './controls';
+import { DatePicker, DatesPicker, MonthPicker, NumberField, Segmented, Select } from './controls';
 import { Lottie, loadLottie } from './lottie';
 import savedAnimation from '../assets/lottie/guardado.json';
+import removedAnimation from '../assets/lottie/eliminado.json';
 import emptyAnimation from '../assets/lottie/sin-registros.json';
 
-type Draft = Omit<Entry, 'id' | 'day'> & { id?: number; day?: string; remove?: boolean };
+type Draft = Omit<Entry, 'id' | 'day'> & {
+  id?: number;
+  day?: string;
+  remove?: boolean;
+  /** Horas usadas por días completos: la cantidad no se elige, es la del turno de cada fecha. Solo vive en el formulario. */
+  fullDay?: boolean;
+  /** Las fechas de un registro nuevo de días completos; se guarda un registro por cada una. */
+  days?: string[];
+};
 
 const EMPTY: Draft = { person: 0, minutes: 0, activity: '', used: false };
 const PEOPLE = TEAM.map(([name], index) => ({ value: index, label: name }));
@@ -46,7 +63,11 @@ const TITLES = ['Horas extra', 'Registros', 'Horas usadas', 'Equipo de Marketing
 const USED = 2;
 /** Índice de la pestaña «Equipo»: muestra el historial completo, sin filtrar por mes. */
 const TEAM_TAB = 3;
+const NO_DAYS = 'Elige al menos un día.';
+const MAX_HOURS = MAX_MINUTES / 60;
 const LOADING = 'Cargando…';
+/** Cuánto dura a la vista la confirmación de guardado; la animación tarda 1.6 s. */
+const DONE_MS = 2600;
 const OFFLINE = 'No se pudo conectar con la base de datos.';
 const ACTIONS = { create: 'Creó', update: 'Editó', delete: 'Eliminó' };
 /** Clave de localStorage donde se recuerda quién hace los cambios desde este navegador. */
@@ -60,13 +81,23 @@ const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Merida
 /** '2026-12-14' → '14/12/2026' */
 const dmy = (day: string) => day.split('-').reverse().join('/');
 const kind = (used: boolean) => (used ? 'Usadas' : 'Extra');
+/** Como `kind`, pero distingue las horas usadas que son un día completo. */
+const label = (entry: Pick<Entry, 'day' | 'used' | 'minutes'>) => (isFullDay(entry) ? 'Día completo' : kind(entry.used));
+const MODES = [
+  { value: false, label: 'Horas' },
+  { value: true, label: 'Días completos' },
+];
+/** Las fechas que cubre un formulario de días completos: las elegidas si el registro es nuevo, la suya si se edita. */
+const fullDays = (draft: Draft) => (draft.id ? [draft.day!] : (draft.days ?? []));
+/** Con días completos la cantidad es la suma de los turnos de sus fechas; en otro caso no se toca. */
+const withShift = (draft: Draft): Draft =>
+  draft.used && draft.fullDay
+    ? { ...draft, minutes: fullDays(draft).reduce((total, day) => total + (shift(day)?.minutes ?? 0), 0) }
+    : draft;
 /** Un registro en una línea, para el registro de cambios. */
 const describe = (data: EntryInput) =>
-  [TEAM[data.person][0], dmy(data.day), duration(data.minutes), kind(data.used), data.activity].filter(Boolean).join(' · ');
+  [TEAM[data.person][0], dmy(data.day), duration(data.minutes), label(data), data.activity].filter(Boolean).join(' · ');
 
-/** Duración para avisos: 30 → '30 min', 60 → '1 h', 90 → '1 h 30 min'. */
-const span = (total: number) =>
-  [Math.floor(total / 60) && Math.floor(total / 60) + ' h', total % 60 && (total % 60) + ' min'].filter(Boolean).join(' ');
 /**
  * Columnas de cada tabla: [encabezado, clase de la celda]. En el celular las filas se muestran como
  * tarjetas y tempo.css acomoda cada celda por su clase.
@@ -146,14 +177,12 @@ function Wave() {
   );
 }
 
-/** Opciones para la cantidad de horas: de 0 a 12 h, y los minutos de 5 en 5. */
-const HOURS = Array.from({ length: 13 }, (_, hours) => hours);
+/** Los minutos se eligen de 5 en 5; si el registro tiene otro valor (1 h 07 min), se conserva como opción. */
 const MINUTES = Array.from({ length: 12 }, (_, i) => i * 5);
-/** La lista de opciones, más el valor actual si no está en ella (un registro de 14 h, o de 1 h 07 min). */
-const withCurrent = (list: number[], current: number, unit: string) =>
-  (list.includes(current) ? list : [...list, current].sort((a, b) => a - b)).map((value) => ({
+const minuteOptions = (current: number) =>
+  (MINUTES.includes(current) ? MINUTES : [...MINUTES, current].sort((a, b) => a - b)).map((value) => ({
     value,
-    label: (unit === 'min' ? String(value).padStart(2, '0') : value) + ' ' + unit,
+    label: String(value).padStart(2, '0') + ' min',
   }));
 
 export default function Tempo() {
@@ -173,7 +202,8 @@ export default function Tempo() {
   const [formError, setFormError] = useState('');
   const [status, setStatus] = useState(LOADING);
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState('');
+  /** La confirmación que se muestra tras guardar o eliminar: su título y de quién es el saldo que enseña. */
+  const [done, setDone] = useState<{ title: string; person: number; removed: boolean } | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   /** Si el último Escape se pulsó con una lista o un calendario abierto dentro del formulario. */
   const escapeForPanel = useRef(false);
@@ -202,6 +232,21 @@ export default function Tempo() {
     window.addEventListener('keydown', note, true);
     return () => window.removeEventListener('keydown', note, true);
   }, []);
+
+  // La confirmación se cierra sola; también con un clic o con Escape.
+  useEffect(() => {
+    if (!done) return;
+    const close = () => setDone(null);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close();
+    };
+    const timer = setTimeout(close, DONE_MS);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [done]);
 
   useEffect(() => {
     if (attempt) dialog.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
@@ -262,7 +307,7 @@ export default function Tempo() {
     // El aviso de «guardado» es una animación: se descarga el reproductor mientras se llena el formulario.
     loadLottie().catch(() => {});
     setForm(
-      entry || {
+      (entry && { ...entry, fullDay: isFullDay(entry) }) || {
         ...EMPTY,
         used,
         person: Math.max(0, person),
@@ -272,14 +317,36 @@ export default function Tempo() {
     dialog.current?.showModal();
   }
 
+  /**
+   * Aviso si las horas usadas del formulario no caben en el turno de su fecha (o de alguna de sus fechas),
+   * contando lo que el integrante ya usó ese día; '' si caben.
+   */
+  function turnProblem(draft: Draft) {
+    if (!draft.used || draft.remove) return '';
+    if (draft.fullDay && !draft.id) {
+      const list = draft.days ?? [];
+      return list.map((day) => overShift(entries, { ...draft, day, minutes: shift(day)?.minutes ?? 0 })).find(Boolean) ?? '';
+    }
+    return overShift(entries, { ...draft, day: draft.day! }, draft.id);
+  }
+  /** El aviso de `turnProblem` va en la fecha si hay que cambiar de día; si basta con bajar la cantidad, va en las horas. */
+  const turnOnDate = (draft: Draft) => !!draft.fullDay || !shift(draft.day!);
+
   /** Mismas reglas que valida la API, para avisar sin esperar al servidor. Devuelve el aviso de cada campo con problema. */
   function validate(draft: Draft) {
     const { minutes, id, remove } = draft;
-    const problems: { amount?: string; author?: string } = {};
+    const problems: { date?: string; amount?: string; author?: string } = {};
     if (author < 0) problems.author = 'Indica quién hace el cambio.';
     if (remove) return problems;
-    const amount = minutes > 0 ? overdraft(entries, draft, id) : 'Indica cuántas horas.';
-    if (amount) problems.amount = amount;
+    const whole = draft.used && !!draft.fullDay;
+    // Un registro nuevo de días completos necesita al menos una fecha; los demás, una cantidad.
+    if (whole && !id && !draft.days?.length) problems.date = NO_DAYS;
+    else if (!whole && minutes <= 0) problems.amount = 'Indica cuántas horas.';
+    const over = turnProblem(draft);
+    if (over && turnOnDate(draft)) problems.date = over;
+    else if (over) problems.amount = over;
+    const short = problems.date || problems.amount ? '' : overdraft(entries, draft, id);
+    if (short) problems.amount = short;
     return problems;
   }
 
@@ -288,8 +355,24 @@ export default function Tempo() {
   const current = balance(entries, form.person, form.id);
   /** Minutos que el registro del formulario se pasa del saldo; se avisa al momento, sin esperar a guardar. */
   const excess = form.used && form.minutes > 0 ? form.minutes - Math.max(0, current) : 0;
-  // Con exceso, el aviso es la propia línea del saldo; si falta la cantidad, una línea aparte.
-  const amountError = excess > 0 ? 'amount-summary' : problems.amount ? 'amount-error' : undefined;
+  /** El formulario es de horas usadas por días completos. */
+  const fullDay = form.used && !!form.fullDay;
+  /** Un registro nuevo de días completos admite varias fechas. */
+  const several = fullDay && !form.id;
+  const days = fullDay ? fullDays(form) : [];
+  /** El turno, cuando es un solo día. */
+  const turn = days.length === 1 ? shift(days[0]) : null;
+  /** Las horas usadas no caben en el turno de la fecha: se avisa al momento, sin esperar a guardar. */
+  const overTurn = turnProblem(form);
+  const dateNote = (overTurn && turnOnDate(form) ? overTurn : problems.date) || '';
+  /** Aviso bajo la cantidad. El de saldo insuficiente no se repite ahí: es la propia línea del saldo. */
+  const amountNote = (overTurn && !turnOnDate(form) ? overTurn : excess <= 0 && problems.amount) || '';
+  const amountError = amountNote ? 'amount-error' : excess > 0 ? 'amount-summary' : undefined;
+  /** Al usar horas sueltas: el turno de la fecha y lo que el integrante ya usó ese día. */
+  const dayTurn = form.used && !fullDay ? shift(form.day!) : null;
+  const dayTaken = dayTurn ? usedOn(entries, form.person, form.day!, form.id) : 0;
+  /** Días que se pueden tomar completos: con turno y sin horas ya usadas por el integrante. */
+  const free = (day: string, who = form.person) => !!shift(day) && !usedOn(entries, who, day);
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -301,23 +384,30 @@ export default function Tempo() {
     }
     setSaving(true);
     try {
-      const { id, remove, ...data } = form;
+      const { id, remove } = form;
+      const data = { person: form.person, day: form.day!, minutes: form.minutes, activity: form.activity, used: form.used };
       const who = '?author=' + author;
       if (remove) await api(`/api/entries/${id}${who}`, 'DELETE');
       else if (id) await api(`/api/entries/${id}${who}`, 'PUT', data);
-      else await api('/api/entries' + who, 'POST', data);
+      // Días completos: un registro por fecha, cada uno con las horas de su turno; la API los guarda todos o ninguno.
+      else if (several) {
+        await api('/api/entries' + who, 'POST', days.map((day) => ({ ...data, day, minutes: shift(day)!.minutes })));
+      } else await api('/api/entries' + who, 'POST', data);
       try {
         localStorage.setItem(AUTHOR_KEY, String(author));
       } catch {
         // Sin acceso a localStorage: no se recuerda el nombre.
       }
-      setMonth(form.day!.slice(0, 7));
+      setMonth((several ? days[0] : form.day!).slice(0, 7));
       // Se conserva el filtro si el registro guardado sigue a la vista; si no, se quita para que aparezca.
       setPerson((current) => (current === form.person ? current : -1));
       await load();
       dialog.current?.close();
-      setToast(remove ? 'Registro eliminado' : 'Registro guardado');
-      setTimeout(() => setToast(''), 2600);
+      setDone({
+        title: remove ? 'Registro eliminado' : several && days.length > 1 ? days.length + ' registros guardados' : 'Registro guardado',
+        person: form.person,
+        removed: !!remove,
+      });
     } catch (error) {
       setFormError((error instanceof ApiError && error.message) || 'No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.');
     } finally {
@@ -509,7 +599,7 @@ export default function Tempo() {
                     <td className="day">{dmy(entry.day)}</td>
                     <td className="activity">{entry.activity}</td>
                     <td className="kind">
-                      <span className={entry.used ? 'tag used' : 'tag'}>{kind(entry.used)}</span>
+                      <span className={entry.used ? 'tag used' : 'tag'}>{label(entry)}</span>
                     </td>
                     <td className="length">
                       <b>{duration(entry.minutes)}</b>
@@ -645,7 +735,7 @@ export default function Tempo() {
                     label="Tipo"
                     value={form.used}
                     options={KINDS}
-                    onChange={(used) => setForm({ ...form, used })}
+                    onChange={(used) => setForm(withShift({ ...form, used }))}
                   />
                 </div>
               )}
@@ -655,40 +745,100 @@ export default function Tempo() {
                   label="Integrante"
                   value={form.person}
                   options={PEOPLE}
-                  onChange={(person) => setForm({ ...form, person })}
+                  // Al cambiar de integrante se sueltan los días que la otra persona ya tiene usados.
+                  onChange={(person) =>
+                    setForm(withShift({ ...form, person, days: form.days?.filter((day) => free(day, person)) }))
+                  }
                 />
               </div>
-              <div className="field">
-                Fecha
-                <DatePicker
-                  label="Fecha"
-                  value={form.day ?? today()}
-                  today={today()}
-                  onChange={(day) => setForm({ ...form, day })}
-                />
-              </div>
-              <div className="field" role="group" aria-label="Cantidad de horas">
-                ¿Cuántas horas?
-                <div className="times">
-                  <Select
-                    className="min-w-0 flex-1"
-                    label="Horas"
-                    value={Math.floor(form.minutes / 60)}
-                    options={withCurrent(HOURS, Math.floor(form.minutes / 60), 'h')}
-                    onChange={(hours) => setForm((draft) => ({ ...draft, minutes: hours * 60 + (draft.minutes % 60) }))}
-                    errorId={amountError}
-                  />
-                  <Select
-                    className="min-w-0 flex-1"
-                    label="Minutos"
-                    value={form.minutes % 60}
-                    options={withCurrent(MINUTES, form.minutes % 60, 'min')}
-                    onChange={(rest) =>
-                      setForm((draft) => ({ ...draft, minutes: Math.floor(draft.minutes / 60) * 60 + rest }))
+              {form.used && (
+                <div className="field">
+                  ¿Qué se va a tomar?
+                  <Segmented
+                    className="w-full"
+                    label="Horas o días completos"
+                    value={fullDay}
+                    options={MODES}
+                    onChange={(next) =>
+                      setForm(withShift({ ...form, fullDay: next, days: next && free(form.day!) ? [form.day!] : [] }))
                     }
-                    errorId={amountError}
                   />
                 </div>
+              )}
+              <div className="field">
+                {several ? 'Fechas' : 'Fecha'}
+                {several ? (
+                  <DatesPicker
+                    label="Fechas"
+                    value={days}
+                    month={form.day!}
+                    today={today()}
+                    available={free}
+                    max={MAX_BATCH}
+                    onChange={(next) => setForm(withShift({ ...form, days: next }))}
+                    errorId={dateNote ? 'date-error' : excess > 0 ? 'amount-summary' : undefined}
+                  />
+                ) : (
+                  <DatePicker
+                    label="Fecha"
+                    value={form.day ?? today()}
+                    today={today()}
+                    onChange={(day) => setForm(withShift({ ...form, day }))}
+                    errorId={dateNote ? 'date-error' : undefined}
+                  />
+                )}
+                {dateNote && <FieldError id="date-error">{dateNote}</FieldError>}
+              </div>
+              <div className="field" role="group" aria-label="Cantidad de horas">
+                {fullDay ? 'Horas que se descuentan' : '¿Cuántas horas?'}
+                {fullDay ? (
+                  <small>
+                    {turn
+                      ? 'Turno del ' + weekday(days[0]) + ': de ' + clock(turn.start) + ' a ' + clock(turn.end) + ' · ' + span(turn.minutes)
+                      : days.length > 1
+                        ? days.length + ' días completos · ' + span(form.minutes) + ' en total'
+                        : 'Se descuenta el turno de cada día que elijas.'}
+                  </small>
+                ) : (
+                  <>
+                  {dayTurn && (
+                    <small>
+                      {'Turno del ' + weekday(form.day!) + ': ' + span(dayTurn.minutes)}
+                      {dayTaken >= dayTurn.minutes
+                        ? ' · ya está usado completo'
+                        : dayTaken
+                          ? ' · ya hay ' + span(dayTaken) + ' usadas, quedan ' + span(dayTurn.minutes - dayTaken)
+                          : ' como máximo ese día'}
+                    </small>
+                  )}
+                  <div className="times">
+                    <NumberField
+                      className="min-w-0 flex-1"
+                      label="Horas"
+                      unit="h"
+                      max={MAX_HOURS}
+                      value={Math.floor(form.minutes / 60)}
+                      onChange={(hours) =>
+                        setForm((draft) => ({ ...draft, minutes: Math.min(MAX_MINUTES, hours * 60 + (draft.minutes % 60)) }))
+                      }
+                      errorId={amountError}
+                    />
+                    <Select
+                      className="min-w-0 flex-1"
+                      label="Minutos"
+                      value={form.minutes % 60}
+                      options={minuteOptions(form.minutes % 60)}
+                      onChange={(rest) =>
+                        setForm((draft) => ({
+                          ...draft,
+                          minutes: Math.min(MAX_MINUTES, Math.floor(draft.minutes / 60) * 60 + rest),
+                        }))
+                      }
+                      errorId={amountError}
+                    />
+                  </div>
+                  </>
+                )}
                 <b id="amount-summary" className={excess > 0 ? 'summary danger' : 'summary'} role="status">
                   {excess > 0 ? <TriangleAlert /> : <Clock3 />}
                   {excess <= 0
@@ -699,7 +849,7 @@ export default function Tempo() {
                       ? 'Excede por ' + span(excess) + ': solo hay ' + duration(current) + ' disponibles'
                       : TEAM[form.person][0] + ' no tiene horas disponibles'}
                 </b>
-                {problems.amount && excess <= 0 && <FieldError id="amount-error">{problems.amount}</FieldError>}
+                {amountNote && <FieldError id="amount-error">{amountNote}</FieldError>}
               </div>
               <label>
                 <span>
@@ -742,10 +892,15 @@ export default function Tempo() {
         </PortalContainer.Provider>
       </dialog>
 
-      {toast && (
-        <div role="status" className="toast">
-          <Lottie data={savedAnimation} className="lottie" />
-          {toast}
+      {done && (
+        <div className="done" onClick={() => setDone(null)}>
+          <div role="status">
+            <Lottie data={done.removed ? removedAnimation : savedAnimation} className="lottie" />
+            <strong>{done.title}</strong>
+            <span>
+              {'Saldo de ' + TEAM[done.person][0].split(' ')[0] + ': ' + duration(balance(entries, done.person))}
+            </span>
+          </div>
         </div>
       )}
     </>

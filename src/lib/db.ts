@@ -1,4 +1,5 @@
 import { neon } from '@neondatabase/serverless';
+import { MAX_MINUTES } from './team.ts';
 
 type Row = Record<string, unknown>;
 export type Query = (text: string, params?: unknown[]) => Promise<Row[]>;
@@ -11,7 +12,7 @@ export const SCHEMA = [
     id          INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     person      SMALLINT     NOT NULL CHECK (person BETWEEN 0 AND 2),
     day         DATE         NOT NULL,
-    minutes     SMALLINT     NOT NULL CONSTRAINT entries_minutes CHECK (minutes BETWEEN 1 AND 1440),
+    minutes     SMALLINT     NOT NULL CONSTRAINT entries_amount CHECK (minutes BETWEEN 1 AND ${MAX_MINUTES}),
     activity    VARCHAR(500) NOT NULL,
     used        BOOLEAN      NOT NULL DEFAULT false,
     created_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
@@ -53,6 +54,16 @@ export const SCHEMA = [
       UPDATE changes SET after_data = after_data || jsonb_build_object('minutes',
         ${between("(after_data->>'start')::time", "(after_data->>'end')::time")})
         WHERE after_data ? 'start' AND NOT after_data ? 'minutes';
+    END IF;
+  END $$`,
+  // El tope de un registro era de 24 horas (restricción entries_minutes); ahora es MAX_MINUTES.
+  `DO $$ BEGIN
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint WHERE conname = 'entries_amount' AND conrelid = 'entries'::regclass
+    ) THEN
+      ALTER TABLE entries
+        DROP CONSTRAINT IF EXISTS entries_minutes,
+        ADD CONSTRAINT entries_amount CHECK (minutes BETWEEN 1 AND ${MAX_MINUTES});
     END IF;
   END $$`,
 ];

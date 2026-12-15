@@ -1,9 +1,10 @@
 import type { APIRoute } from 'astro';
+import { MAX_BATCH, type EntryInput } from '../../../lib/team';
 import {
   INVALID,
   NO_AUTHOR,
-  checkBalance,
-  createEntry,
+  checkUse,
+  createEntries,
   failure,
   json,
   listEntries,
@@ -22,14 +23,20 @@ export const GET: APIRoute = async () => {
 };
 
 export const POST: APIRoute = async ({ request, url }) => {
-  const entry = parseEntry(await request.json().catch(() => null));
-  if (!entry) return json({ error: INVALID }, 400);
+  // El cuerpo es un registro o una lista de ellos (varios días completos de una vez).
+  const body = await request.json().catch(() => null);
+  const received: unknown[] = Array.isArray(body) ? body : [body];
+  const list = received.map(parseEntry).filter((entry): entry is EntryInput => entry !== null);
+  if (!list.length || list.length !== received.length || list.length > MAX_BATCH) {
+    return json({ error: INVALID }, 400);
+  }
   const author = parseAuthor(url);
   if (author === null) return json({ error: NO_AUTHOR }, 400);
   try {
-    const problem = await checkBalance(entry);
+    const problem = await checkUse(list);
     if (problem) return json({ error: problem }, 409);
-    return json(await createEntry(entry, author), 201);
+    const created = await createEntries(list, author);
+    return json(Array.isArray(body) ? created : created[0], 201);
   } catch (error) {
     return failure(error);
   }

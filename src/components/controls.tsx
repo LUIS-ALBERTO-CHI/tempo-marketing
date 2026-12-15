@@ -6,6 +6,7 @@ import { es } from 'react-day-picker/locale';
 import { cn } from 'cn';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
+import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select as SelectRoot, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
@@ -13,6 +14,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 export const MONTHS = 'Enero Febrero Marzo Abril Mayo Junio Julio Agosto Septiembre Octubre Noviembre Diciembre'.split(' ');
 const SHORT_DATE = new Intl.DateTimeFormat('es-MX', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 const FULL_DATE = new Intl.DateTimeFormat('es-MX', { dateStyle: 'full' });
+const DAY_MONTH = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' });
 
 // El calendario trabaja con objetos Date en hora local; la app, con textos 'YYYY-MM-DD'.
 function toDate(day: string) {
@@ -124,6 +126,7 @@ export function DatePicker({
   value,
   today,
   onChange,
+  errorId,
 }: {
   label: string;
   /** YYYY-MM-DD */
@@ -131,6 +134,8 @@ export function DatePicker({
   /** YYYY-MM-DD; se marca en el calendario y es el destino del botón «Hoy». */
   today: string;
   onChange: (day: string) => void;
+  /** Igual que en Select. */
+  errorId?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState(() => toDate(value));
@@ -153,6 +158,8 @@ export function DatePicker({
           <Button
             variant="outline"
             aria-label={label + ': ' + FULL_DATE.format(toDate(value))}
+            aria-invalid={errorId ? true : undefined}
+            aria-describedby={errorId}
             className={cn(FIELD, 'h-11 justify-start gap-2.5 border-input')}
           />
         }
@@ -180,6 +187,123 @@ export function DatePicker({
         </Button>
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** Campo para varias fechas: abre un calendario donde cada toque marca o desmarca un día. */
+export function DatesPicker({
+  label,
+  value,
+  month: startMonth,
+  today,
+  available,
+  max,
+  onChange,
+  errorId,
+}: {
+  label: string;
+  /** Fechas YYYY-MM-DD, en orden. */
+  value: string[];
+  /** YYYY-MM-DD; el calendario abre en su mes si aún no hay fechas elegidas. */
+  month: string;
+  /** YYYY-MM-DD; se marca en el calendario. */
+  today: string;
+  /** Qué días se pueden elegir; los demás aparecen apagados. */
+  available: (day: string) => boolean;
+  /** Cuántas fechas se pueden elegir como máximo. */
+  max: number;
+  onChange: (days: string[]) => void;
+  /** Igual que en Select. */
+  errorId?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [month, setMonth] = useState(() => toDate(startMonth));
+  const dates = value.map(toDate);
+  const list = dates.map((date) => DAY_MONTH.format(date)).join(', ');
+  const text = value.length === 1 ? SHORT_DATE.format(dates[0]) : value.length + ' días: ' + list;
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setMonth(toDate(value[0] ?? startMonth));
+        setOpen(next);
+      }}
+    >
+      <PopoverTrigger
+        render={
+          <Button
+            variant="outline"
+            aria-label={label + ': ' + (value.length ? text : 'ninguna elegida')}
+            aria-invalid={errorId ? true : undefined}
+            aria-describedby={errorId}
+            className={cn(FIELD, 'h-11 justify-start gap-2.5 border-input')}
+          />
+        }
+      >
+        <CalendarDays className="text-muted-foreground" />
+        {value.length ? <span className="truncate">{text}</span> : <span className="text-muted-foreground">Elige los días</span>}
+      </PopoverTrigger>
+      <PopoverContent align="start" initialFocus={false} className="w-auto gap-1 p-2">
+        <Calendar
+          autoFocus
+          mode="multiple"
+          max={max}
+          locale={es}
+          weekStartsOn={0}
+          selected={dates}
+          onSelect={(next) => onChange((next ?? []).map(toDay).sort())}
+          disabled={(date) => !available(toDay(date))}
+          month={month}
+          onMonthChange={setMonth}
+          today={toDate(today)}
+          className="p-1 [--cell-size:--spacing(9)]"
+        />
+        <Button className="h-9" onClick={() => setOpen(false)}>
+          Listo
+        </Button>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** Campo para escribir un número entero, con su unidad a la derecha («34 h»). Vacío vale 0. */
+export function NumberField({
+  label,
+  value,
+  max,
+  unit,
+  onChange,
+  className,
+  errorId,
+}: {
+  label: string;
+  value: number;
+  max: number;
+  unit: string;
+  onChange: (value: number) => void;
+  className?: string;
+  /** Igual que en Select. */
+  errorId?: string;
+}) {
+  return (
+    <div className={cn('relative', className)}>
+      <Input
+        // Teclado numérico en el celular; el texto se limpia aquí porque type="number" acepta «e», «-» y decimales.
+        inputMode="numeric"
+        autoComplete="off"
+        aria-label={label}
+        aria-invalid={errorId ? true : undefined}
+        aria-describedby={errorId}
+        placeholder="0"
+        value={value || ''}
+        onChange={(event) => onChange(Math.min(max, +event.target.value.replace(/\D/g, '') || 0))}
+        className="h-11 bg-white px-3 pr-9 text-base md:text-base"
+      />
+      <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-muted-foreground" aria-hidden="true">
+        {unit}
+      </span>
+    </div>
   );
 }
 

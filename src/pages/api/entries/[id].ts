@@ -2,7 +2,7 @@ import type { APIRoute } from 'astro';
 import {
   INVALID,
   NO_AUTHOR,
-  checkBalance,
+  checkUse,
   deleteEntry,
   failure,
   json,
@@ -24,7 +24,7 @@ export const PUT: APIRoute = async ({ params, request, url }) => {
   const author = parseAuthor(url);
   if (author === null) return json({ error: NO_AUTHOR }, 400);
   try {
-    const problem = await checkBalance(entry, id);
+    const problem = await checkUse([entry], id);
     if (problem) return json({ error: problem }, 409);
     const updated = await updateEntry(id, entry, author);
     return updated ? json(updated) : json({ error: GONE }, 404);

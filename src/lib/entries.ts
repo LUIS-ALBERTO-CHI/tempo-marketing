@@ -1,5 +1,5 @@
 import { db } from './db';
-import { TEAM, overdraft, type Change, type Entry, type EntryInput } from './team';
+import { MAX_MINUTES, TEAM, overdraft, overShift, type Change, type Entry, type EntryInput } from './team';
 
 const COLUMNS = `id, person,
   to_char(day, 'YYYY-MM-DD') AS day,
@@ -26,8 +26,7 @@ export function parseEntry(body: unknown): EntryInput | null {
   if (typeof used !== 'boolean') return null;
   if (!Number.isInteger(person) || (person as number) < 0 || (person as number) >= TEAM.length) return null;
   if (!isDay(day)) return null;
-  // De 1 minuto a 24 horas.
-  if (!Number.isInteger(minutes) || (minutes as number) < 1 || (minutes as number) > 1440) return null;
+  if (!Number.isInteger(minutes) || (minutes as number) < 1 || (minutes as number) > MAX_MINUTES) return null;
   if (typeof activity !== 'string') return null;
   // La actividad es opcional: puede venir vacía.
   const text = activity.trim();
@@ -35,9 +34,30 @@ export function parseEntry(body: unknown): EntryInput | null {
   return { person: person as number, day, minutes: minutes as number, activity: text, used };
 }
 
-/** Aviso si el registro usa más horas de las disponibles. `id` es el registro que se edita, si lo hay. */
-export async function checkBalance(entry: EntryInput, id?: number): Promise<string> {
-  return entry.used ? overdraft(await listEntries(), entry, id) : '';
+/**
+ * Aviso si los registros usan, entre todos, más horas de las que dura el turno de su fecha
+ * o de las que su integrante tiene disponibles. `id` es el registro que se edita, si lo hay.
+ */
+export async function checkUse(list: EntryInput[], id?: number): Promise<string> {
+  const used = list.filter((entry) => entry.used);
+  if (!used.length) return '';
+  const entries = await listEntries();
+  // Dos registros de la misma petición para el mismo integrante y fecha cuentan juntos contra el turno.
+  const byDay = new Map<string, EntryInput>();
+  for (const entry of used) {
+    const key = entry.person + ' ' + entry.day;
+    byDay.set(key, { ...entry, minutes: (byDay.get(key)?.minutes ?? 0) + entry.minutes });
+  }
+  for (const entry of byDay.values()) {
+    const problem = overShift(entries, entry, id);
+    if (problem) return problem;
+  }
+  for (const person of new Set(used.map((entry) => entry.person))) {
+    const minutes = used.reduce((total, entry) => total + (entry.person === person ? entry.minutes : 0), 0);
+    const problem = overdraft(entries, { person, used: true, minutes }, id);
+    if (problem) return problem;
+  }
+  return '';
 }
 
 export async function listEntries(): Promise<Entry[]> {
@@ -55,20 +75,24 @@ export function parseAuthor(url: URL): number | null {
 // Cada escritura guarda el registro y su línea en `changes` en una sola sentencia,
 // para que no pueda quedar un cambio sin anotar (el driver HTTP de Neon no ofrece transacciones interactivas).
 
-export async function createEntry(entry: EntryInput, author: number): Promise<Entry> {
+/** Crea uno o varios registros a la vez: o se guardan todos, con su línea en `changes`, o ninguno. */
+export async function createEntries(list: EntryInput[], author: number): Promise<Entry[]> {
   const query = await db();
-  const [row] = await query(
+  // Los registros viajan como un solo JSON: así la sentencia es la misma para uno que para treinta.
+  const rows = await query(
     `WITH added AS (
        INSERT INTO entries (person, day, minutes, activity, used)
-       VALUES ($1, $2, $3, $4, $5) RETURNING *
+       SELECT person, day, minutes, activity, used
+       FROM jsonb_to_recordset($1::jsonb) AS new(person smallint, day date, minutes smallint, activity text, used boolean)
+       RETURNING *
      ), logged AS (
        INSERT INTO changes (entry_id, action, author, after_data)
-       SELECT id, 'create', $6::smallint, ${SNAPSHOT} FROM added
+       SELECT id, 'create', $2::smallint, ${SNAPSHOT} FROM added
      )
      SELECT ${COLUMNS} FROM added`,
-    [entry.person, entry.day, entry.minutes, entry.activity, entry.used, author],
+    [JSON.stringify(list), author],
   );
-  return row as unknown as Entry;
+  return rows as unknown as Entry[];
 }
 
 /** Si se guarda sin modificar nada, no se anota ningún cambio. */
