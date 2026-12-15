@@ -208,8 +208,16 @@ b {
   color: #534873
 }
 
+.meta > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  white-space: nowrap
+}
+
 .meta svg {
-  width: 16px
+  width: 16px;
+  flex: none
 }
 
 .meta i {
@@ -662,6 +670,13 @@ form .primary {
   }
   .hero strong {
     font-size: 36px
+  }
+  /* En pantallas angostas los datos pueden ocupar dos renglones: sin rayas divisorias, que quedarían colgando. */
+  .meta {
+    gap: 6px 18px
+  }
+  .meta i {
+    display: none
   }
   .wave {
     left: 32%;

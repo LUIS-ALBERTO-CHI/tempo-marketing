@@ -33,7 +33,7 @@ import {
   type EntryInput,
 } from '../lib/team';
 import { PortalContainer } from '../lib/portal';
-import { DatePicker, DatesPicker, MonthPicker, NumberField, Segmented, Select } from './controls';
+import { DatePicker, DatesPicker, MONTHS, MonthPicker, NumberField, Segmented, Select } from './controls';
 import { Lottie, loadLottie } from './lottie';
 import savedAnimation from '../assets/lottie/guardado.json';
 import removedAnimation from '../assets/lottie/eliminado.json';
@@ -514,16 +514,27 @@ export default function Tempo() {
             <div>
               <b>
                 <Clock3 />
-                Horas extra del equipo
+                {/* El total es del mes elegido arriba; el saldo de cada persona, en las tarjetas, es de todo su historial. */}
+                {/* `month` está vacío en el primer render, hasta que se conoce la fecha de hoy. */}
+                {'Horas extra ' + (month ? 'en ' + MONTHS[monthNumber - 1].toLowerCase() + ' de ' + year : 'del mes')}
               </b>
               <strong>{pending(230, duration(sum(monthEntries)))}</strong>
               <div className="meta">
-                <Users />
-                {'3 integrantes '}
-                <i /> <ClipboardList />
-                {pending(74, count(monthEntries.length))}
-                <i /> <Hourglass />
-                {pending(118, duration(sum(monthEntries, true)) + ' usadas')}
+                {/* Cada dato va en su propio bloque para que, si no cabe, baje completo: el ícono nunca se separa de su texto. */}
+                <span>
+                  <Users />
+                  {TEAM.length} integrantes
+                </span>
+                <i />
+                <span>
+                  <ClipboardList />
+                  {pending(74, count(monthEntries.length))}
+                </span>
+                <i />
+                <span>
+                  <Hourglass />
+                  {pending(118, duration(sum(monthEntries, true)) + ' usadas')}
+                </span>
               </div>
             </div>
           </section>
