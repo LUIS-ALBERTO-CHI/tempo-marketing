@@ -9,7 +9,7 @@ body {
   font: 16px "Inter",Arial,sans-serif;
   --line: #e4e5ef;
   --purple: #6942ed;
-  --muted: #64697e
+  --muted-text: #64697e
 }
 
 button,select,input,textarea {
@@ -21,13 +21,13 @@ button,select {
   cursor: pointer
 }
 
-button,nav,.bar,.heading,.actions,.month,.month label,.workspace,.logo,.meta,b,.profile,.numbers,.tools,.filter,.times,footer,.toast {
+button,header nav,.bar,.heading,.actions,.month,.workspace,.logo,.meta,b,.profile,.numbers,.tools,.times,footer,.toast {
   display: flex;
   align-items: center;
   gap: 9px
 }
 
-button,.filter,.month,.workspace {
+button,.month,.workspace {
   font-size: 14px;
   font-weight: 500
 }
@@ -93,11 +93,11 @@ header {
   stroke-width: 2
 }
 
-.workspace,nav {
+.workspace,header nav {
   color: #53596e
 }
 
-nav button {
+header nav button {
   padding: 11px 18px;
   font-weight: 600
 }
@@ -134,7 +134,7 @@ h2 {
   gap: 12px
 }
 
-.primary,.outline,.month,.filter {
+.primary,.outline,.month {
   height: 44px;
   background: white;
   border-radius: 10px;
@@ -164,24 +164,6 @@ h2 {
   padding: 0 2px
 }
 
-.month label {
-  position: relative;
-  justify-content: center;
-  min-width: 148px;
-  font-weight: 600
-}
-
-.month input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  opacity: 0;
-  cursor: pointer
-}
-
-.month:focus-within {
-  outline: 2px solid var(--purple)
-}
 
 .hero {
   position: relative;
@@ -295,7 +277,7 @@ b {
 small {
   display: block;
   font-size: 14px;
-  color: var(--muted);
+  color: var(--muted-text);
   font-weight: 400;
   letter-spacing: 0;
   margin-top: 5px
@@ -321,40 +303,9 @@ small {
   padding: 20px 24px
 }
 
-.outline,.filter {
+.outline {
   height: 38px;
   padding: 0 13px
-}
-
-.filter {
-  position: relative;
-  padding: 0
-}
-
-.filter svg {
-  position: absolute;
-  left: 12px;
-  pointer-events: none
-}
-
-.filter svg:last-child {
-  left: auto;
-  right: 10px;
-  width: 16px
-}
-
-select {
-  appearance: none;
-  background: white
-}
-
-.filter select {
-  background: transparent;
-  border: 0;
-  width: 100%;
-  height: 100%;
-  padding: 0 34px 0 38px;
-  field-sizing: content
 }
 
 .scroll {
@@ -376,7 +327,7 @@ th,td {
 
 th {
   background: #f9f9fc;
-  color: var(--muted);
+  color: var(--muted-text);
   font-weight: 500
 }
 
@@ -439,7 +390,7 @@ td:nth-child(4) {
   padding: 32px 12px 38px;
   gap: 7px;
   font-size: 14px;
-  color: var(--muted);
+  color: var(--muted-text);
   text-align: center
 }
 
@@ -486,27 +437,39 @@ form label,.field {
   font-weight: 600
 }
 
-form input,textarea,form select {
+textarea {
   border: 1px solid #d7d8e1;
   border-radius: 9px;
   padding: 11px;
   width: 100%;
+  min-height: 90px;
   font-weight: 400;
-  font-size: 16px
+  font-size: 16px;
+  resize: none;
+  transition: .18s
 }
 
-form select {
-  appearance: auto
+/* Barras de desplazamiento discretas en lugar de las del sistema. */
+dialog,textarea,.scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #cdcfe0 transparent
 }
 
-textarea {
-  min-height: 90px
+textarea:hover {
+  border-color: #bdaafa
 }
 
-.times select {
-  flex: 1;
-  min-width: 0
+textarea:focus {
+  outline: 0;
+  border-color: var(--purple);
+  box-shadow: 0 0 0 3px #6942ed24
 }
+
+button:focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: 2px
+}
+
 
 .summary {
   color: var(--purple);
@@ -570,13 +533,13 @@ form .primary {
   .workspace {
     display: flex
   }
-  nav {
+  header nav {
     order: 3;
     width: 100%;
     justify-content: space-between;
     gap: 1px
   }
-  nav button {
+  header nav button {
     padding: 10px 7px;
     gap: 5px
   }
@@ -595,13 +558,6 @@ form .primary {
     width: 100%;
     gap: 7px;
     justify-content: space-between
-  }
-  .month label {
-    min-width: 0;
-    flex: 1
-  }
-  .month label svg {
-    display: none
   }
   .month button {
     padding: 6px
@@ -652,14 +608,8 @@ form .primary {
   .tools {
     padding: 16px 12px
   }
-  .filter {
-    min-width: 0
-  }
   .outline {
     white-space: nowrap
-  }
-  .filter select {
-    min-width: 0
   }
   small {
     font-size: 13px
@@ -677,16 +627,16 @@ form .primary {
 }
 
 @media(max-width:480px) {
-  nav svg {
+  header nav svg {
     display: none
   }
 }
 
 @media(max-width:390px) {
-  .actions button,.month,.filter,nav button {
+  .actions button,.month,header nav button {
     font-size: 13px
   }
-  nav button {
+  header nav button {
     padding: 10px 4px
   }
   .profile {

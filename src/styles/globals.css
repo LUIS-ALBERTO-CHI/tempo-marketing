@@ -1,0 +1,114 @@
+/*
+ * Tailwind y el tema de shadcn/ui. Solo dan estilo a los componentes de src/components/ui
+ * (listas, calendario, popovers, botones de esos controles); el resto de la app usa tempo.css.
+ *
+ * - No se importa Preflight (el reinicio de estilos de Tailwind): cambiaría el diseño existente.
+ *   En su lugar, la capa `base` de abajo reinicia solo los elementos de shadcn.
+ * - tempo.css se inyecta dentro de la capa `legacy` (ver index.astro). Va por debajo de `base`
+ *   y `utilities`, así sus reglas generales (`button`, `svg`, `table`…) no deforman a shadcn.
+ */
+@layer theme, legacy, base, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* La app no tiene modo oscuro: las clases `dark:` de shadcn solo aplicarían bajo `.dark`, que no se usa. */
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: "Inter", Arial, sans-serif;
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* Colores de shadcn/ui tomados de la paleta de Tempo. */
+:root {
+  --background: #fff;
+  --foreground: #191b31;
+  --card: #fff;
+  --card-foreground: #191b31;
+  --popover: #fff;
+  --popover-foreground: #191b31;
+  --primary: #6942ed;
+  --primary-foreground: #fff;
+  --secondary: #f0f0f6;
+  --secondary-foreground: #191b31;
+  --muted: #f2efff;
+  --muted-foreground: #64697e;
+  --accent: #f2efff;
+  --accent-foreground: #5a37d9;
+  --destructive: #b92242;
+  --border: #e4e5ef;
+  --input: #d7d8e1;
+  --ring: #6942ed;
+  --radius: 0.625rem;
+}
+
+@layer base {
+  [data-slot],
+  [data-slot] * {
+    @apply border-border outline-ring/50;
+  }
+
+  /* Lo que Preflight haría por los botones y las tablas de shadcn, y que tempo.css define de otro modo. */
+  button[data-slot],
+  [data-slot] button {
+    margin: 0;
+    padding: 0;
+    border: 0 solid;
+    border-radius: 0;
+    background: none;
+    font: inherit;
+    font-weight: 400;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  button[data-slot]:hover,
+  [data-slot] button:hover {
+    background: none;
+    color: inherit;
+  }
+
+  [data-slot] :is(table, th, td) {
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  [data-slot] svg {
+    stroke-width: 2;
+  }
+}

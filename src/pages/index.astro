@@ -1,7 +1,12 @@
 ---
 import Tempo from '../components/Tempo.tsx';
-// Se inyecta tal cual (sin pasar por el procesador de CSS) para conservar el diseño original.
+// Tailwind y el tema de shadcn/ui, solo para los controles de src/components/ui.
+import '../styles/globals.css';
+// El diseño de la app. Se inyecta tal cual (sin pasar por el procesador de CSS) para conservarlo,
+// dentro de la capa `legacy` para que quede por debajo de los estilos de shadcn (ver globals.css).
 import css from '../styles/tempo.css?raw';
+
+const layered = `@layer theme, legacy, base, components, utilities;\n@layer legacy {\n${css}\n}`;
 ---
 
 <!doctype html>
@@ -11,7 +16,7 @@ import css from '../styles/tempo.css?raw';
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Tempo | Horas extra de Marketing</title>
     <link rel="icon" href="data:," />
-    <style is:inline set:html={css}></style>
+    <style is:inline set:html={layered}></style>
   </head>
   <body>
     <div id="app"><Tempo client:only="react" /></div>

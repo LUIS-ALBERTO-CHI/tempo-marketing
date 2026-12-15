@@ -1,8 +1,6 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  CalendarDays,
   Check,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
@@ -29,12 +27,17 @@ import {
   type Entry,
   type EntryInput,
 } from '../lib/team';
+import { PortalContainer } from '../lib/portal';
+import { DatePicker, MonthPicker, Segmented, Select } from './controls';
 
 type Draft = Omit<Entry, 'id' | 'day'> & { id?: number; day?: string; remove?: boolean };
-type Field = 'person' | 'day' | 'activity';
 
-const MONTHS = 'Enero Febrero Marzo Abril Mayo Junio Julio Agosto Septiembre Octubre Noviembre Diciembre'.split(' ');
 const EMPTY: Draft = { person: 0, start: '', end: '', activity: '', used: false };
+const PEOPLE = TEAM.map(([name], index) => ({ value: index, label: name }));
+const KINDS = [
+  { value: false, label: 'Horas extra' },
+  { value: true, label: 'Horas usadas' },
+];
 const TABS = ['Resumen', 'Registros', 'Horas usadas', 'Equipo'];
 const TAB_ICONS = [LayoutDashboard, ClipboardList, Hourglass, Users];
 const TITLES = ['Horas extra', 'Registros', 'Horas usadas', 'Equipo de Marketing'];
@@ -115,8 +118,12 @@ function Wave() {
   );
 }
 
-const HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1));
+const HOURS = Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }));
 const MINUTES = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0'));
+const PERIODS = [
+  { value: 'am', label: 'a. m.' },
+  { value: 'pm', label: 'p. m.' },
+];
 
 /**
  * Selector de hora en formato de 12 horas. Entrega 'HH:MM' en 24 h, o '' mientras falte alguna parte.
@@ -129,44 +136,44 @@ function TimeField({ label, value, onChange }: { label: string; value: string; o
     return { hour: String(((hour + 11) % 12) + 1), minute: value.slice(3), period: hour < 12 ? 'am' : 'pm' };
   });
 
-  const part = (name: keyof typeof parts, title: string) => ({
-    required: true,
-    'aria-label': title + ' de ' + label.toLowerCase(),
-    value: parts[name],
-    onChange: (event: ChangeEvent<HTMLSelectElement>) => {
-      const next = { ...parts, [name]: event.target.value };
-      setParts(next);
-      const hour24 = (+next.hour % 12) + (next.period === 'pm' ? 12 : 0);
-      onChange(
-        next.hour && next.minute && next.period ? String(hour24).padStart(2, '0') + ':' + next.minute : '',
-      );
-    },
-  });
+  const set = (name: keyof typeof parts) => (text: string) => {
+    const next = { ...parts, [name]: text };
+    setParts(next);
+    const hour24 = (+next.hour % 12) + (next.period === 'pm' ? 12 : 0);
+    onChange(next.hour && next.minute && next.period ? String(hour24).padStart(2, '0') + ':' + next.minute : '');
+  };
 
   // Los minutos van de 5 en 5; si el registro tiene otro valor, se conserva como opción.
-  const minuteOptions = MINUTES.includes(parts.minute) || !parts.minute ? MINUTES : [...MINUTES, parts.minute].sort();
+  const minutes5 = MINUTES.includes(parts.minute) || !parts.minute ? MINUTES : [...MINUTES, parts.minute].sort();
+  const name = label.toLowerCase();
 
   return (
     <div className="field" role="group" aria-label={label}>
       {label}
       <div className="times">
-        <select {...part('hour', 'Hora')}>
-          <option value="">Hora</option>
-          {HOURS.map((hour) => (
-            <option key={hour}>{hour}</option>
-          ))}
-        </select>
-        <select {...part('minute', 'Minutos')}>
-          <option value="">Min</option>
-          {minuteOptions.map((minute) => (
-            <option key={minute}>{minute}</option>
-          ))}
-        </select>
-        <select {...part('period', 'a. m. o p. m.')}>
-          <option value="">am/pm</option>
-          <option value="am">a. m.</option>
-          <option value="pm">p. m.</option>
-        </select>
+        <Select
+          className="min-w-0 flex-1"
+          label={'Hora de ' + name}
+          placeholder="Hora"
+          value={parts.hour}
+          options={HOURS}
+          onChange={set('hour')}
+        />
+        <Select
+          className="min-w-0 flex-1"
+          label={'Minutos de ' + name}
+          placeholder="Min"
+          value={parts.minute}
+          options={minutes5.map((minute) => ({ value: minute, label: minute }))}
+          onChange={set('minute')}
+        />
+        <Segmented
+          className="shrink-0"
+          label={'a. m. o p. m. de ' + name}
+          value={parts.period}
+          options={PERIODS}
+          onChange={set('period')}
+        />
       </div>
     </div>
   );
@@ -188,6 +195,8 @@ export default function Tempo() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
+  /** Si el último Escape se pulsó con una lista o un calendario abierto dentro del formulario. */
+  const escapeForPanel = useRef(false);
   const loading = status === LOADING;
 
   async function load() {
@@ -200,6 +209,19 @@ export default function Tempo() {
       setStatus(OFFLINE);
     }
   }
+
+  // Con una lista o un calendario abierto en el formulario, Escape debe cerrar solo ese panel. Se anota en la
+  // fase de captura, antes de que el panel se cierre, y el diálogo lo consulta en su evento `cancel`.
+  useEffect(() => {
+    const note = (event: KeyboardEvent) => {
+      // Los paneles cerrados pueden seguir en el documento; solo cuenta el que tiene `data-open`.
+      if (event.key === 'Escape') {
+        escapeForPanel.current = !!dialog.current?.querySelector('[data-slot$="-content"][data-open]');
+      }
+    };
+    window.addEventListener('keydown', note, true);
+    return () => window.removeEventListener('keydown', note, true);
+  }, []);
 
   useEffect(() => {
     setMonth(today().slice(0, 7));
@@ -269,8 +291,12 @@ export default function Tempo() {
   /** Mismas reglas que valida la API, para avisar sin esperar al servidor. */
   function validate(draft: Draft) {
     const { person, day, start, end, activity, id, remove } = draft;
-    if (remove) return '';
-    if (!activity.trim() || start === end) return 'Revisa la actividad y las horas de inicio y fin.';
+    const noAuthor = author < 0 ? 'Indica quién hace el cambio.' : '';
+    if (remove) return noAuthor;
+    if (!start || !end) return 'Elige la hora de inicio y la de fin.';
+    if (start === end) return 'La hora de inicio y la de fin no pueden ser iguales.';
+    if (!activity.trim()) return 'Escribe la actividad.';
+    if (noAuthor) return noAuthor;
     const taken = entries.some(
       (entry) =>
         entry.id !== id && entry.person === person && entry.day === day && entry.start === start && entry.end === end,
@@ -340,13 +366,6 @@ export default function Tempo() {
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
 
-  const field = (name: Field) => ({
-    required: true,
-    value: form[name] ?? '',
-    onChange: (event: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
-      setForm({ ...form, [name]: name === 'person' ? +event.target.value : event.target.value }),
-  });
-
   return (
     <>
       <header>
@@ -390,19 +409,7 @@ export default function Tempo() {
                 <button aria-label="Mes anterior" onClick={() => shiftMonth(-1)}>
                   <ChevronLeft />
                 </button>
-                <label>
-                  <CalendarDays />
-                  {month && MONTHS[monthNumber - 1] + ' ' + year}
-                  <input
-                    aria-label="Seleccionar mes"
-                    type="month"
-                    value={month}
-                    onClick={(event) => event.currentTarget.showPicker?.()}
-                    onChange={(event) => {
-                      if (event.target.value) setMonth(event.target.value);
-                    }}
-                  />
-                </label>
+                <MonthPicker value={month} today={today().slice(0, 7)} onChange={setMonth} />
                 <button aria-label="Mes siguiente" onClick={() => shiftMonth(1)}>
                   <ChevronRight />
                 </button>
@@ -478,22 +485,14 @@ export default function Tempo() {
               {tab === 0 ? 'Registros recientes' : tab === TEAM_TAB ? 'Historial completo' : 'Historial mensual'}
             </h2>
             <div className="actions">
-              <label className="filter">
-                <Users />
-                <select
-                  aria-label="Filtrar por integrante"
-                  value={person}
-                  onChange={(event) => setPerson(+event.target.value)}
-                >
-                  <option value={-1}>Todo el equipo</option>
-                  {TEAM.map(([name], index) => (
-                    <option key={name} value={index}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown />
-              </label>
+              <Select
+                className="w-auto rounded-[10px] text-sm font-medium data-[size=default]:h-[38px]"
+                icon={<Users />}
+                label="Filtrar por integrante"
+                value={person}
+                options={[{ value: -1, label: 'Todo el equipo' }, ...PEOPLE]}
+                onChange={setPerson}
+              />
               <button className="outline" onClick={exportCsv}>
                 <Download />
                 Exportar CSV
@@ -615,8 +614,18 @@ export default function Tempo() {
         </p>
       </main>
 
-      <dialog ref={dialog} aria-labelledby="title">
-        <form onSubmit={save}>
+      <dialog
+        ref={dialog}
+        aria-labelledby="title"
+        onCancel={(event) => {
+          if (escapeForPanel.current) event.preventDefault();
+          escapeForPanel.current = false;
+        }}
+      >
+        {/* Las listas y el calendario se montan dentro del diálogo; fuera de él quedarían tapados e inertes. */}
+        <PortalContainer.Provider value={dialog}>
+        {/* noValidate: los avisos los da validate(), no los globos del navegador. */}
+        <form onSubmit={save} noValidate>
           <div className="heading">
             <h2 id="title">
               {form.remove
@@ -633,34 +642,40 @@ export default function Tempo() {
           </div>
           {form.remove ? (
             <p>
-              {TEAM[form.person][0]} · {form.day} · {duration(minutes(form))} {form.used ? 'usadas' : 'extra'}
+              {TEAM[form.person][0]} · {dmy(form.day ?? '')} · {duration(minutes(form))}{' '}
+              {form.used ? 'usadas' : 'extra'}
             </p>
           ) : (
             <>
-              <label>
+              <div className="field">
                 Tipo
-                <select
-                  value={Number(form.used)}
-                  onChange={(event) => setForm({ ...form, used: event.target.value === '1' })}
-                >
-                  <option value={0}>Horas extra (se abonan)</option>
-                  <option value={1}>Horas usadas (se descuentan)</option>
-                </select>
-              </label>
-              <label>
+                <Segmented
+                  className="w-full"
+                  label="Tipo"
+                  value={form.used}
+                  options={KINDS}
+                  onChange={(used) => setForm({ ...form, used })}
+                />
+                <small>{form.used ? 'Se descuentan del saldo.' : 'Se abonan al saldo.'}</small>
+              </div>
+              <div className="field">
                 Integrante
-                <select {...field('person')}>
-                  {TEAM.map(([name], index) => (
-                    <option key={index} value={index}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
+                <Select
+                  label="Integrante"
+                  value={form.person}
+                  options={PEOPLE}
+                  onChange={(person) => setForm({ ...form, person })}
+                />
+              </div>
+              <div className="field">
                 Fecha
-                <input type="date" {...field('day')} />
-              </label>
+                <DatePicker
+                  label="Fecha"
+                  value={form.day ?? today()}
+                  today={today()}
+                  onChange={(day) => setForm({ ...form, day })}
+                />
+              </div>
               <TimeField
                 key={'start' + opened}
                 label="Inicio"
@@ -684,26 +699,22 @@ export default function Tempo() {
                 <textarea
                   maxLength={500}
                   placeholder={form.used ? 'Ej. salida temprano o entrada tarde' : '¿En qué trabajaste?'}
-                  {...field('activity')}
+                  value={form.activity}
+                  onChange={(event) => setForm({ ...form, activity: event.target.value })}
                 />
               </label>
             </>
           )}
-          <label>
+          <div className="field">
             ¿Quién hace el cambio?
-            <select
-              required
-              value={author < 0 ? '' : author}
-              onChange={(event) => setAuthor(event.target.value ? +event.target.value : -1)}
-            >
-              <option value="">Elige tu nombre</option>
-              {TEAM.map(([name], index) => (
-                <option key={index} value={index}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
+            <Select
+              label="Quién hace el cambio"
+              placeholder="Elige tu nombre"
+              value={author}
+              options={PEOPLE}
+              onChange={setAuthor}
+            />
+          </div>
           {formError && <span role="alert">{formError}</span>}
           <div className="actions">
             {form.id && !form.remove && (
@@ -717,6 +728,7 @@ export default function Tempo() {
             </button>
           </div>
         </form>
+        </PortalContainer.Provider>
       </dialog>
 
       {toast && (

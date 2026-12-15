@@ -36,11 +36,19 @@ Para usar esa misma base en local: `vercel link` y luego `vercel env pull .env`.
 | Archivo | Contenido |
 | --- | --- |
 | `src/components/Tempo.tsx` | Toda la interfaz |
-| `src/styles/tempo.css` | Estilos (los del diseño original, más la etiqueta de tipo) |
+| `src/components/controls.tsx` | Controles de la app (lista desplegable, calendario, selector de mes, control segmentado), montados sobre shadcn/ui |
+| `src/components/ui/` | Componentes de [shadcn/ui](https://ui.shadcn.com) generados con su CLI (`npx shadcn@latest add …`); configuración en `components.json` |
+| `src/styles/globals.css` | Tailwind y el tema de shadcn/ui con los colores de Tempo |
+| `src/styles/tempo.css` | Estilos del resto de la app: encabezado, tarjetas, tablas, botones, etiquetas y skeletons |
 | `src/lib/team.ts` | Integrantes del equipo y cálculo de duración y saldo |
 | `src/lib/db.ts` | Conexión a Neon y esquema de la tabla |
 | `src/lib/entries.ts` | Validación y consultas SQL |
 | `src/pages/api/entries/` | Endpoints `GET`/`POST` y `PUT`/`DELETE` (las escrituras llevan `?author=`) |
 | `src/pages/api/changes.ts` | Endpoint `GET` del registro de cambios |
+
+Conviven dos hojas de estilo. `tempo.css` se inyecta dentro de la capa CSS `legacy` (ver `src/pages/index.astro`),
+por debajo de las capas de Tailwind, para que sus reglas generales (`button`, `svg`, `table`…) no deformen los
+componentes de shadcn/ui. Por lo mismo no se importa el reinicio de estilos de Tailwind (Preflight): `globals.css`
+reinicia solo los elementos de shadcn.
 
 La API no tiene autenticación: quien tenga la URL puede leer y modificar registros.
