@@ -68,4 +68,9 @@ por debajo de las capas de Tailwind, para que sus reglas generales (`button`, `s
 componentes de shadcn/ui. Por lo mismo no se importa el reinicio de estilos de Tailwind (Preflight): `globals.css`
 reinicia solo los elementos de shadcn.
 
+**Tipografía.** En los equipos de Apple la app usa SF Pro, que es su fuente de sistema (Text en tamaños chicos,
+Display en grandes). SF Pro no se puede incluir en una web: su licencia solo permite usarla en maquetas de apps para
+Apple. En Windows y Android se usa Inter, de licencia abierta, que viene con la app (`@fontsource-variable/inter`).
+Las familias y los pesos están al inicio de `src/styles/tempo.css` (`--font-text` y `--font-display`).
+
 La API no tiene autenticación: quien tenga la URL puede leer y modificar registros.

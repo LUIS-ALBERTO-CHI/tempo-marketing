@@ -6,7 +6,11 @@ body {
   margin: 0;
   background: #f7f8fc;
   color: #191b31;
-  font: 16px "Inter",Arial,sans-serif;
+  /* SF Pro en los equipos de Apple (es su fuente de sistema: Text en tamaños chicos, Display en grandes).
+     En Windows y Android, donde SF Pro no existe ni se puede distribuir, se usa Inter, que viene con la app. */
+  --font-text: -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter Variable","Segoe UI",Roboto,Arial,sans-serif;
+  --font-display: -apple-system,BlinkMacSystemFont,"SF Pro Display","Inter Variable","Segoe UI",Roboto,Arial,sans-serif;
+  font: 16px var(--font-text);
   --line: #e4e5ef;
   --purple: #6942ed;
   --muted-text: #64697e
@@ -29,7 +33,7 @@ button,header nav,.bar,.heading,.actions,.month,.workspace,.logo,.meta,b,.profil
 
 button,.month,.workspace {
   font-size: 14px;
-  font-weight: 500
+  font-weight: 600
 }
 
 button {
@@ -72,9 +76,10 @@ header {
 }
 
 .logo {
-  font-weight: 750;
+  font-family: var(--font-display);
+  font-weight: 700;
   font-size: 25px;
-  letter-spacing: -1.1px
+  letter-spacing: -.6px
 }
 
 .avatar {
@@ -120,13 +125,15 @@ main {
 
 h1,h2 {
   margin: 0;
-  letter-spacing: -1.15px;
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -.7px;
   font-size: 34px
 }
 
 h2 {
   font-size: 20px;
-  letter-spacing: -.55px
+  letter-spacing: -.3px
 }
 
 .actions {
@@ -197,7 +204,7 @@ b {
 
 .hero strong {
   font-size: 46px;
-  letter-spacing: -1.8px;
+  letter-spacing: -.9px;
   display: block;
   margin: 12px 0 15px
 }
@@ -298,7 +305,18 @@ small {
 
 .numbers strong {
   font-size: 24px;
-  letter-spacing: -.8px
+  letter-spacing: -.4px
+}
+
+/* Números de horas: Display Bold. */
+.hero strong,.numbers strong,.length,.length b,.after {
+  font-family: var(--font-display);
+  font-weight: 700
+}
+
+/* Etiquetas pequeñas: Text Medium. */
+.numbers small {
+  font-weight: 500
 }
 
 .panel {
@@ -358,7 +376,7 @@ th {
   background: #f0edff;
   color: #6137e4;
   font-size: 13px;
-  font-weight: 600
+  font-weight: 500
 }
 
 .tag.used {
@@ -454,7 +472,7 @@ form,form label,.field {
 form label,.field {
   gap: 7px;
   font-size: 14px;
-  font-weight: 600
+  font-weight: 500
 }
 
 textarea {
@@ -553,6 +571,8 @@ form .primary {
 }
 
 .done strong {
+  font-family: var(--font-display);
+  font-weight: 600;
   color: #1c1b2e;
   font-size: 21px;
   letter-spacing: -.01em

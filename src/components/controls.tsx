@@ -182,7 +182,7 @@ export function DatePicker({
           today={toDate(today)}
           className="p-1 [--cell-size:--spacing(9)]"
         />
-        <Button variant="outline" className="h-9" onClick={() => pick(today)}>
+        <Button variant="outline" className="h-9 font-semibold" onClick={() => pick(today)}>
           Hoy
         </Button>
       </PopoverContent>
@@ -259,7 +259,7 @@ export function DatesPicker({
           today={toDate(today)}
           className="p-1 [--cell-size:--spacing(9)]"
         />
-        <Button className="h-9" onClick={() => setOpen(false)}>
+        <Button className="h-9 font-semibold" onClick={() => setOpen(false)}>
           Listo
         </Button>
       </PopoverContent>

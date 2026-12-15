@@ -2,6 +2,8 @@
 import Tempo from '../components/Tempo.tsx';
 // Tailwind y el tema de shadcn/ui, solo para los controles de src/components/ui.
 import '../styles/globals.css';
+// Inter (licencia abierta), con eje de tamaño óptico: la fuente de la app donde no hay SF Pro. Ver tempo.css.
+import '@fontsource-variable/inter/opsz.css';
 // El diseño de la app. Se inyecta tal cual (sin pasar por el procesador de CSS) para conservarlo,
 // dentro de la capa `legacy` para que quede por debajo de los estilos de shadcn (ver globals.css).
 import css from '../styles/tempo.css?raw';
